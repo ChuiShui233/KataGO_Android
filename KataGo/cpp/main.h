@@ -3,6 +3,7 @@
 namespace MainCmds {
   int analysis(const std::vector<std::string>& args);
   int benchmark(const std::vector<std::string>& args);
+  int benchmarknn(const std::vector<std::string>& args);
   int contribute(const std::vector<std::string>& args);
   int evalsgf(const std::vector<std::string>& args);
   int gatekeeper(const std::vector<std::string>& args);
@@ -13,6 +14,8 @@ namespace MainCmds {
   int selfplay(const std::vector<std::string>& args);
 
   int testgpuerror(const std::vector<std::string>& args);
+  int testbackendreference(const std::vector<std::string>& args);
+  int dumponnx(const std::vector<std::string>& args);
 
   int runtests(const std::vector<std::string>& args);
   int runnnlayertests(const std::vector<std::string>& args);
@@ -31,6 +34,7 @@ namespace MainCmds {
   int runownershiptests(const std::vector<std::string>& args);
   int runtinynntests(const std::vector<std::string>& args);
   int runnnevalcanarytests(const std::vector<std::string>& args);
+  int runonnxmodelfiletests(const std::vector<std::string>& args);
   int runbeginsearchspeedtest(const std::vector<std::string>& args);
   int runownershipspeedtest(const std::vector<std::string>& args);
   int runsleeptest(const std::vector<std::string>& args);
@@ -44,6 +48,7 @@ namespace MainCmds {
   int booktoposes(const std::vector<std::string>& args);
   int comparebooks(const std::vector<std::string>& args);
   int findbookbottlenecks(const std::vector<std::string>& args);
+  int mergebookreeval(const std::vector<std::string>& args);
   int writetrainingdata(const std::vector<std::string>& args);
 
   int trystartposes(const std::vector<std::string>& args);
@@ -66,4 +71,12 @@ namespace Version {
   std::string getKataGoVersionFullInfo();
   std::string getGitRevision();
   std::string getGitRevisionWithBackend();
+
+  //For recording in training data: the version as major * 10000 + minor * 100 + patch (11900 for 1.19.0),
+  //and a code for the backend this binary was compiled with. See globalTargetsNC in dataio/trainingwrite.h.
+  int getKataGoVersionNumberForTrainingData();
+  int getBackendCodeForTrainingData();
+  //Parses "major.minor.patch" into the number above. Throws StringError on any other format, or if minor or
+  //patch is 100 or more.
+  int parseVersionNumberForTrainingData(const std::string& version);
 }

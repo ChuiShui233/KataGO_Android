@@ -139,6 +139,17 @@ class AutotuneWatchdog(private val context: Context) {
     /** Check if GPU is permanently disabled by the watchdog */
     fun isGpuPermanentlyDisabled(): Boolean = prefs.getBoolean(KEY_GPU_PERMANENTLY_DISABLED, false)
 
+    /** Acknowledge old crashes only. Keep tuning results and logs; future crashes still trip the guard. */
+    fun resetCrashLockout() {
+        prefs.edit().remove(KEY_GPU_PERMANENTLY_DISABLED).remove(KEY_RECOVERY_COUNT)
+            .remove(KEY_LAST_CRASH_TIMESTAMP).apply()
+        context.getSharedPreferences("katago", Context.MODE_PRIVATE).edit()
+            .remove("gpu_attempt_pending").remove("gpu_disabled")
+            .putLong("gpu_reset_at", System.currentTimeMillis()).apply()
+        File(context.filesDir, "gpu_crashed.marker").delete()
+        clearMarkers()
+    }
+
     /** Clear all marker files */
     fun clearMarkers() {
         File(tuningDir, RECOVERY_MARKER).delete()

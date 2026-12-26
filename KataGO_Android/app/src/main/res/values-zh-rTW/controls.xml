@@ -1,0 +1,8 @@
+<resources>
+    <string name="ai_assistant_enabled">啟用 AI 助手</string>
+    <string name="ai_assistant_enabled_hint">關閉後會保留助手設定，不影響 KataGo 分析。</string>
+    <string name="show_startup_logs">顯示啟動記錄</string>
+    <string name="show_startup_logs_hint">在引擎啟動時顯示診斷資訊。</string>
+    <string name="gpu_crash_reset">解除 GPU 停用限制</string>
+    <string name="gpu_crash_reset_message">解除後可以再次使用 GPU，但不會強制啟用 GPU。如果問題仍然存在，引擎可能再次當機。</string>
+</resources>

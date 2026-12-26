@@ -61,7 +61,9 @@ uint32_t Search::chooseIndexWithTemperature(
         double logRelProb = log(relativeProbs[i]) - logMaxRelProb;
         double logRelProbThreshold = std::min(0.0, logOnlyBelowProb + logSumRelProb - logMaxRelProb);
         double newLogRelProb;
-        if(logRelProb > logRelProbThreshold)
+        //Values at the threshold must take this branch too: at temperature 0 the formula below would be 0/0. Values below
+        //the threshold give -infinity there, so exp makes them 0, which is the correct limit.
+        if(logRelProb >= logRelProbThreshold)
           newLogRelProb = logRelProb;
         else
           newLogRelProb = (logRelProb - logRelProbThreshold) / temperature + logRelProbThreshold;
@@ -341,6 +343,23 @@ bool Search::isAllowedRootMove(Loc moveLoc) const {
   return true;
 }
 
+//Must be called after rootSymDupLoc and rootSymmetries are computed for the current search.
+void Search::computeRootSymRepresentativeLocs() {
+  for(Loc loc = 0; loc < Board::MAX_ARR_SIZE; loc++) {
+    rootSymRepresentativeLoc[loc] = loc;
+    if(!searchParams.rootSymmetryPruning || loc == Board::PASS_LOC || !rootBoard.isOnBoard(loc) || !rootSymDupLoc[loc])
+      continue;
+    rootSymRepresentativeLoc[loc] = Board::NULL_LOC;
+    for(int symmetry: rootSymmetries) {
+      Loc symLoc = SymmetryHelpers::getSymLoc(loc, rootBoard, symmetry);
+      if(!rootSymDupLoc[symLoc]) {
+        rootSymRepresentativeLoc[loc] = symLoc;
+        break;
+      }
+    }
+  }
+}
+
 double Search::getPatternBonus(Hash128 patternBonusHash, Player prevMovePla) const {
   if(patternBonusTable == NULL || prevMovePla != plaThatSearchIsFor)
     return 0;
@@ -388,7 +407,7 @@ double Search::getEndingWhiteScoreBonus(const SearchNode& parent, Loc moveLoc) c
         }
       }
     }
-    if(moveLoc == Board::PASS_LOC && rootHistory.hasButton) {
+    if(moveLoc == Board::PASS_LOC && rootHistory.scoringState.hasButton) {
       extraRootPoints -= searchParams.rootEndingBonusPoints * 0.5;
     }
   }

@@ -15,7 +15,9 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -32,12 +34,28 @@ struct cvk_kernel : public _cl_kernel, api_object<object_magic::kernel> {
     cvk_kernel(cvk_program* program, const char* name)
         : api_object(program->context()), m_program(program),
           m_entry_point(nullptr), m_name(name), m_sampler_metadata(nullptr),
-          m_image_metadata(nullptr) {}
+          m_image_metadata(nullptr), m_host_refcount(1) {
+        m_program->register_kernel(this);
+    }
 
     CHECK_RETURN cl_int init();
     std::unique_ptr<cvk_kernel> clone(cl_int* errcode_ret) const;
 
-    virtual ~cvk_kernel() { m_argument_values.reset(); }
+    void retain_host() {
+        retain();
+        m_host_refcount++;
+    }
+    void release_host() {
+        if (--m_host_refcount == 0) {
+            m_program->unregister_kernel(this);
+        }
+        release();
+    }
+
+    virtual ~cvk_kernel() {
+        m_program->unregister_kernel(this);
+        m_argument_values.reset();
+    }
 
     std::shared_ptr<cvk_kernel_argument_values> argument_values() const {
         return m_argument_values;
@@ -57,7 +75,8 @@ struct cvk_kernel : public _cl_kernel, api_object<object_magic::kernel> {
 
     CHECK_RETURN cl_int set_arg(cl_uint index, size_t size, const void* value);
     CHECK_RETURN VkPipeline
-    create_pipeline(const cvk_spec_constant_map& spec_constants);
+    create_pipeline(const cvk_spec_constant_map& spec_constants,
+                    const std::optional<uint32_t>& subgroup_size);
 
     bool has_pod_arguments() const {
         return m_entry_point->has_pod_arguments();
@@ -89,30 +108,48 @@ struct cvk_kernel : public _cl_kernel, api_object<object_magic::kernel> {
     cl_ulong local_mem_size() const;
 
     size_t max_work_group_size(const cvk_device* device) const {
-        return device->max_work_group_size();
+        size_t val = device->max_work_group_size();
+        if (device->supports_subgroups() &&
+            (m_program->uses_subgroups() ||
+             m_program->required_sub_group_size(m_name) != 0)) {
+            size_t max_subgroup_size =
+                device->supports_subgroup_size_selection()
+                    ? device->max_sub_group_size()
+                    : device->sub_group_size();
+            uint32_t reqd = m_program->required_sub_group_size(m_name);
+            if (reqd != 0) {
+                max_subgroup_size = reqd;
+            }
+            size_t subgroup_limit =
+                device->max_num_sub_groups() * max_subgroup_size;
+            if (subgroup_limit != 0) {
+                val = std::min(val, subgroup_limit);
+            }
+        }
+        return val;
     }
 
-    size_t max_sub_group_size_for_ndrange(const cvk_device* device) const {
-        return device->sub_group_size();
-    }
+    // Returns 0 when the workgroup size (lws) is invalid
+    size_t subgroup_size_for_ndrange(const cvk_device* device,
+                                     const std::array<uint32_t, 3>& lws) const;
 
     size_t
     sub_group_count_for_ndrange(const cvk_device* device,
-                                const std::array<uint32_t, 3>& lws) const {
-        uint32_t work_items_per_work_group = lws[0] * lws[1] * lws[2];
-        return ceil_div(work_items_per_work_group, device->sub_group_size());
-    }
+                                const std::array<uint32_t, 3>& lws) const;
     std::array<size_t, 3>
     local_size_for_sub_group_count(const cvk_device* device,
                                    size_t num_sub_groups) const {
-        std::array<size_t, 3> ret = {1, 1, 1};
-        size_t wgs = num_sub_groups * device->sub_group_size();
-        if (wgs > max_work_group_size(device)) {
-            ret = {0, 0, 0};
-        } else {
-            ret[0] = wgs;
+        if (num_sub_groups == 0 ||
+            num_sub_groups > device->max_num_sub_groups()) {
+            return {0, 0, 0};
         }
-        return ret;
+        uint32_t reqd = m_program->required_sub_group_size(m_name);
+        size_t sg_size = (reqd != 0) ? reqd : device->sub_group_size();
+        size_t wgs = num_sub_groups * sg_size;
+        if (wgs > max_work_group_size(device)) {
+            return {0, 0, 0};
+        }
+        return {wgs, 1, 1};
     }
 
     size_t max_num_sub_groups(const cvk_device* device) const {
@@ -153,6 +190,10 @@ struct cvk_kernel : public _cl_kernel, api_object<object_magic::kernel> {
 
     bool uses_printf() const { return m_entry_point->uses_printf(); }
 
+    const printf_descriptor_map_t& printf_descriptors() const {
+        return m_entry_point->printf_descriptors();
+    }
+
     bool requires_serialized_execution() const { return uses_printf(); }
 
 private:
@@ -166,6 +207,7 @@ private:
     std::shared_ptr<cvk_kernel_argument_values> m_argument_values;
     const kernel_sampler_metadata_map* m_sampler_metadata;
     const kernel_image_metadata_map* m_image_metadata;
+    std::atomic<int> m_host_refcount;
 };
 
 static inline cvk_kernel* icd_downcast(cl_kernel kernel) {
@@ -179,7 +221,7 @@ struct cvk_kernel_argument_values {
     cvk_kernel_argument_values(std::shared_ptr<cvk_entry_point> entry_point)
         : m_entry_point(entry_point), m_is_enqueued(false),
           m_args(m_entry_point->args()), m_pod_arg(nullptr),
-          m_kernel_resources(m_entry_point->num_resource_slots()),
+          m_kernel_resources(m_entry_point->args().size(), nullptr),
           m_local_args_size(m_entry_point->args().size(), 0),
           m_args_set(m_args.size(), false), m_descriptor_sets{VK_NULL_HANDLE},
           m_descriptor_sets_refcount(0) {}
@@ -216,9 +258,7 @@ struct cvk_kernel_argument_values {
             return nullptr;
         }
 
-        if (!val->init_copy(other)) {
-            return nullptr;
-        }
+        val->init_copy(other);
 
         return val;
     }
@@ -251,12 +291,9 @@ struct cvk_kernel_argument_values {
         return true;
     }
 
-    bool init_copy(const cvk_kernel_argument_values& other) {
-        if (m_entry_point->has_pod_arguments()) {
+    void init_copy(const cvk_kernel_argument_values& other) {
+        if (m_pod_data != nullptr) {
             memcpy(&pod_data()[0], &other.pod_data()[0], pod_data().size());
-            return true;
-        } else {
-            return true;
         }
     }
 
@@ -272,6 +309,7 @@ struct cvk_kernel_argument_values {
                 // OpenCL permits cl_mem to be NULL
                 uint64_t null = 0;
                 set_pod_data(arg.offset, arg.size, &null);
+                m_kernel_resources[arg.pos] = nullptr;
             } else {
                 auto mem_downcast = icd_downcast(mem);
                 if (!mem_downcast->is_valid() ||
@@ -280,9 +318,10 @@ struct cvk_kernel_argument_values {
                 } else if (size != sizeof(cl_mem)) {
                     return CL_INVALID_ARG_SIZE;
                 }
-                auto buff = reinterpret_cast<const cvk_buffer*>(mem_downcast);
+                auto buff = reinterpret_cast<cvk_buffer*>(mem_downcast);
                 auto dev_addr = buff->device_address();
                 set_pod_data(arg.offset, arg.size, &dev_addr);
+                m_kernel_resources[arg.pos] = buff;
             }
         } else if (arg.is_pod()) {
             // If the argument is a vec3, OpenCL requires to call clSetKernelArg
@@ -316,7 +355,7 @@ struct cvk_kernel_argument_values {
                     return CL_INVALID_SAMPLER;
                 }
 
-                m_kernel_resources[arg.binding] = sampler;
+                m_kernel_resources[arg.pos] = sampler;
             } else {
                 auto apimem = *reinterpret_cast<const cl_mem*>(value);
                 if (apimem == nullptr) {
@@ -345,7 +384,7 @@ struct cvk_kernel_argument_values {
                      !mem->has_flags(CL_MEM_READ_WRITE))) {
                     return CL_INVALID_ARG_VALUE;
                 }
-                m_kernel_resources[arg.binding] = mem;
+                m_kernel_resources[arg.pos] = mem;
             }
         }
 
@@ -354,7 +393,7 @@ struct cvk_kernel_argument_values {
     }
 
     refcounted* get_arg_value(const kernel_argument& arg) {
-        return m_kernel_resources[arg.binding];
+        return m_kernel_resources[arg.pos];
     }
 
     bool is_enqueued() const { return m_is_enqueued; }
@@ -401,9 +440,10 @@ struct cvk_kernel_argument_values {
         mems.reserve(m_args.size());
         for (auto& arg : m_args) {
             if (arg.is_mem_object_backed()) {
-                auto mem =
-                    static_cast<cvk_mem*>(m_kernel_resources[arg.binding]);
-                mems.push_back(mem);
+                auto mem = static_cast<cvk_mem*>(m_kernel_resources[arg.pos]);
+                if (mem) {
+                    mems.push_back(mem);
+                }
             }
         }
         return mems;

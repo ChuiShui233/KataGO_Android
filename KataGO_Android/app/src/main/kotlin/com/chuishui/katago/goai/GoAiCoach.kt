@@ -32,6 +32,9 @@ interface GoAiCoach {
     /** Lets the coach track the current move number so stale entries drop. */
     fun onGameAdvance(moveNumber: Int) = Unit
 
+    /** Drops queued coaching requests when the assistant is switched off or a game ends. */
+    fun cancelPending() = Unit
+
     /** Last raw request payload sent to the AI, for debug inspection. */
     val lastRawRequest: String?
         get() = null

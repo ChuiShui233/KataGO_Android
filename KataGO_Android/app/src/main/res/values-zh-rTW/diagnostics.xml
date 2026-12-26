@@ -1,0 +1,15 @@
+<resources>
+    <string name="diagnostics_title">引擎記錄與效能</string>
+    <string name="diagnostics_startup">啟動時顯示引擎記錄</string>
+    <string name="diagnostics_log">記錄</string>
+    <string name="diagnostics_perf">效能分析</string>
+    <string name="diagnostics_empty">正在等候引擎輸出…</string>
+    <string name="diagnostics_searching">目前搜尋</string>
+    <string name="diagnostics_last">上次搜尋</string>
+    <string name="diagnostics_visits">根節點造訪次數</string>
+    <string name="diagnostics_time">搜尋時間</string>
+    <string name="diagnostics_search_hint">從傳送 GTP 指令計時至收到完整回應，包含等候時間。速度依本次搜尋首次至最近一次取樣的根節點造訪增量計算。資料不足時顯示「—」。</string>
+    <string name="diagnostics_process">應用程式行程</string>
+    <string name="diagnostics_threads">執行緒數</string>
+    <string name="diagnostics_process_hint">常駐記憶體與執行緒數涵蓋整個應用程式行程，包含行程內的 OpenCL 引擎，不含獨立執行的 CPU 引擎。</string>
+</resources>

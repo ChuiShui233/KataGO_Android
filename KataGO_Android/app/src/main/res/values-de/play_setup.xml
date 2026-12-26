@@ -1,0 +1,14 @@
+<resources>
+    <string name="play_setup">Partie vorbereiten</string>
+    <string name="play_side">Meine Farbe</string>
+    <string name="human_strength">Human SL · Spielstärke</string>
+    <string name="human_style">Spielstil</string>
+    <string name="human_modern">Moderne Amateure</string>
+    <string name="human_classic">Amateure vor der KI-Ära</string>
+    <string name="human_pro">Profis</string>
+    <string name="human_year">Referenzjahr</string>
+    <string name="human_rank">Zielrang</string>
+    <string name="human_kyu">%1$d Kyu</string>
+    <string name="human_dan">%1$d Dan</string>
+    <string name="human_hint">Das Profil ist ein Richtwert. Die Suchtiefe beeinflusst auch die tatsächliche Spielstärke.</string>
+</resources>

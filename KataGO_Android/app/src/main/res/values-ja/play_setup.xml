@@ -1,0 +1,14 @@
+<resources>
+    <string name="play_setup">対局の準備</string>
+    <string name="play_side">自分の石の色</string>
+    <string name="human_strength">Human SL · 棋力設定</string>
+    <string name="human_style">棋風</string>
+    <string name="human_modern">現代のアマチュア</string>
+    <string name="human_classic">AI 以前のアマチュア</string>
+    <string name="human_pro">プロ棋士</string>
+    <string name="human_year">参考年</string>
+    <string name="human_rank">目標棋力</string>
+    <string name="human_kyu">%1$d 級</string>
+    <string name="human_dan">%1$d 段</string>
+    <string name="human_hint">棋風や棋力の目安です。実際の強さは探索の深さにも左右されます。</string>
+</resources>

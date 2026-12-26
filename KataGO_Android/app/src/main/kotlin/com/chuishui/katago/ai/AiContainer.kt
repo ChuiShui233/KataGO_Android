@@ -49,7 +49,7 @@ class AiContainer(context: Context) {
      */
     fun refreshProviders() {
         val oldKeys = registry.getAll().map { it.id }
-        val wanted = ProviderFactory.KNOWN_PROVIDER_IDS
+        val wanted = configStore.providerIds()
         // Unregister removed ids first, then re-create all wanted providers.
         oldKeys.filterNot { it in wanted }.forEach { registry.unregister(it) }
         for (id in wanted) {
@@ -67,7 +67,16 @@ class AiContainer(context: Context) {
     }
 
     fun hasConfiguredProvider(): Boolean =
-        ProviderFactory.KNOWN_PROVIDER_IDS.any { configStore.hasKey(it) }
+        configStore.providerIds().any { configStore.hasKey(it) }
+
+    /** User-added provider ids in display order. */
+    fun providerIds(): List<String> = configStore.providerIds()
+
+    /** Removes a user-added provider and unregisters it immediately. */
+    fun removeProvider(providerId: String) {
+        registry.unregister(providerId)
+        configStore.removeConfig(providerId)
+    }
 
     fun config(providerId: String): AiProviderConfig = configStore.config(providerId)
 

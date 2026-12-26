@@ -45,16 +45,20 @@ int MainCmds::runtests(const vector<string>& args) {
 
   Tests::runRulesTests();
   Tests::runPassAliveSuicideModeTests();
+  Tests::runExcludeTerritoryAtariModeTests();
 
   Tests::runBoardUndoTest();
   Tests::runBoardHandicapTest();
   Tests::runBoardStressTest();
 
   Tests::runSgfTests();
+  Tests::runNearEndByOwnershipTests();
   Tests::runBasicSymmetryTests();
   Tests::runBoardSymmetryTests();
   Tests::runSymmetryDifferenceTests();
   Tests::runBoardReplayTest();
+  Tests::runNNCacheTableTests();
+  Tests::runTrainingDataVersionTests();
 
   ScoreValue::freeTables();
 
@@ -77,9 +81,11 @@ int MainCmds::runoutputtests(const vector<string>& args) {
   ScoreValue::initTables();
 
   Tests::runNNInputsV3V4Tests();
+  Tests::runExcludeTerritoryAtariNNInputsTests();
   Tests::runNNLessSearchTests();
   Tests::runTrainingWriteTests();
   Tests::runPassAliveSuicideGameTests();
+  Tests::runStartPosRulesTests();
   Tests::runTimeControlsTests();
   Tests::runScoreTests();
   Tests::runNNSymmetryTests();
@@ -260,6 +266,20 @@ int MainCmds::runnnontinyboardtest(const vector<string>& args) {
   return 0;
 }
 
+int MainCmds::runonnxmodelfiletests(const vector<string>& args) {
+  // Arguments are positional, so treat anything that looks like a flag as a mistake or a request for
+  // usage, rather than as a scratch directory to write into.
+  const bool looksLikeFlag = args.size() >= 2 && args[1].size() > 0 && args[1][0] == '-';
+  const bool askedForHelp = looksLikeFlag && (args[1] == "-h" || args[1] == "-help" || args[1] == "--help");
+  if((args.size() != 2 && args.size() != 3) || looksLikeFlag) {
+    cerr << "Usage: runonnxmodelfiletests SCRATCHDIR [MODELFILE]" << endl;
+    cerr << "SCRATCHDIR is a directory where the test writes its temporary model files." << endl;
+    return askedForHelp ? 0 : 1;
+  }
+  Tests::runOnnxModelFileTests(args[1], args.size() >= 3 ? args[2] : "");
+  return 0;
+}
+
 int MainCmds::runnnsymmetriestest(const vector<string>& args) {
   if(args.size() != 5) {
     cerr << "Must supply exactly four arguments: MODEL_FILE INPUTSNHWC CUDANHWC FP16" << endl;
@@ -379,12 +399,16 @@ int MainCmds::runtinynntests(const vector<string>& args) {
       maxTime,
       maxPonderTime,
       std::vector<int>(),
+      1,
+      -1,
       nnCacheSizePowerOfTwo,
       nnMutexPoolSizePowerOfTwo,
       numSearchThreads
     );
     istringstream in(cfgStr);
     cfg.initialize(in);
+    //The ONNX backend requires an explicit provider choice in real configs, so tests set cpu.
+    cfg.overrideKey("onnxProvider", "cpu");
   }
 
   const bool logToStdoutDefault = true;
@@ -448,13 +472,12 @@ int MainCmds::runnnevalcanarytests(const vector<string>& args) {
   {
     Setup::initializeSession(cfg);
     const int expectedConcurrentEvals = 1;
-    const int defaultMaxBatchSize = 8;
     const bool defaultRequireExactNNLen = false;
     const bool disableFP16 = false;
     const string expectedSha256 = "";
     nnEval = Setup::initializeNNEvaluator(
       modelFile,modelFile,expectedSha256,cfg,logger,seedRand,expectedConcurrentEvals,
-      NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+      NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,Setup::MaxBatchSizeRequest::fromConcurrency(),defaultRequireExactNNLen,disableFP16,
       Setup::SETUP_FOR_GTP
     );
   }
@@ -507,13 +530,12 @@ int MainCmds::runbeginsearchspeedtest(const vector<string>& args) {
   {
     Setup::initializeSession(cfg);
     const int expectedConcurrentEvals = params.numThreads;
-    const int defaultMaxBatchSize = std::max(8,((params.numThreads+3)/4)*4);
     const bool defaultRequireExactNNLen = false;
     const bool disableFP16 = false;
     const string expectedSha256 = "";
     nnEval = Setup::initializeNNEvaluator(
       modelFile,modelFile,expectedSha256,cfg,logger,rand,expectedConcurrentEvals,
-      Board::MAX_LEN,Board::MAX_LEN,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+      Board::MAX_LEN,Board::MAX_LEN,Setup::MaxBatchSizeRequest::fromConcurrency(),defaultRequireExactNNLen,disableFP16,
       Setup::SETUP_FOR_GTP
     );
   }
@@ -545,7 +567,7 @@ int MainCmds::runbeginsearchspeedtest(const vector<string>& args) {
 
   Player nextPla = P_BLACK;
   rules.komi = 6.5;
-  BoardHistory hist(board,nextPla,rules,0,false);
+  BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes());
 
   bot->setPosition(nextPla,board,hist);
 
@@ -631,13 +653,12 @@ int MainCmds::runownershipspeedtest(const vector<string>& args) {
   {
     Setup::initializeSession(cfg);
     const int expectedConcurrentEvals = params.numThreads;
-    const int defaultMaxBatchSize = std::max(8,((params.numThreads+3)/4)*4);
     const bool defaultRequireExactNNLen = false;
     const bool disableFP16 = false;
     const string expectedSha256 = "";
     nnEval = Setup::initializeNNEvaluator(
       modelFile,modelFile,expectedSha256,cfg,logger,rand,expectedConcurrentEvals,
-      Board::MAX_LEN,Board::MAX_LEN,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+      Board::MAX_LEN,Board::MAX_LEN,Setup::MaxBatchSizeRequest::fromConcurrency(),defaultRequireExactNNLen,disableFP16,
       Setup::SETUP_FOR_GTP
     );
   }
@@ -669,7 +690,7 @@ int MainCmds::runownershipspeedtest(const vector<string>& args) {
 
   Player nextPla = P_BLACK;
   rules.komi = 7.0;
-  BoardHistory hist(board,nextPla,rules,0,false);
+  BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes());
 
   bot->setPosition(nextPla,board,hist);
   bot->setAlwaysIncludeOwnerMap(true);

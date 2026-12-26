@@ -25,7 +25,6 @@
 #include <vulkan/vulkan.h>
 
 #include "clspv/Sampler.h"
-#include "utils.hpp"
 
 #ifdef CLSPV_ONLINE_COMPILER
 #ifdef ENABLE_SPIRV_IL
@@ -659,6 +658,20 @@ bool spir_binary::strip_reflection(std::vector<uint32_t>* stripped) {
 }
 
 bool spir_binary::load_descriptor_map() {
+    m_literal_samplers.clear();
+    m_push_constants.clear();
+    m_spec_constants.clear();
+    m_sampler_metadata.clear();
+    m_image_metadata.clear();
+    m_printf_descriptors.clear();
+    m_printf_buffer_info = {};
+    m_constant_data_buffer.reset();
+    m_dmaps.clear();
+    m_reqd_work_group_sizes.clear();
+    m_kernels_attributes.clear();
+    m_flags.clear();
+    m_workgroup_variables_size = 0;
+
     reflection_parse_data parse_data;
     parse_data.binary = this;
 
@@ -798,11 +811,31 @@ bool validate_binary(spir_binary const& binary,
 
 const uint32_t clvk_binary_magic =
     0x6B766C63; // "clvk" in ASCII in little-endian
-const uint32_t clvk_binary_version = 1;
+const uint32_t clvk_binary_version = 2;
+
+// CLVK Binary Format Layout:
+//
+// +----------------------------------+
+// | clvk_binary_header               |
+// | - magic (0x6B766C63)             |
+// | - version                        |
+// | - binary_type                    |
+// | - build_options_size             |
+// +----------------------------------+
+// | Build Options (variable size)    |
+// | - string of length               |
+// |   build_options_size             |
+// +----------------------------------+
+// | Program Code                     |
+// | - LLVM IR (for library/object)   |
+// |   OR                             |
+// | - SPIR-V (for executable)        |
+// +----------------------------------+
 struct clvk_binary_header {
     uint32_t magic;
     uint32_t version;
     uint32_t binary_type;
+    uint32_t build_options_size;
 };
 #define COPY_WORD(dst, src)                                                    \
     do {                                                                       \
@@ -827,15 +860,18 @@ bool cvk_program::read_llvm_bitcode(const unsigned char* src, size_t size) {
 
 void cvk_program::write_binary_header(unsigned char* dst) const {
     struct clvk_binary_header* header = (struct clvk_binary_header*)dst;
+    uint32_t options_size = m_build_options.preserved_options().size();
     COPY_WORD(&header->magic, &clvk_binary_magic);
     COPY_WORD(&header->version, &clvk_binary_version);
     COPY_WORD(&header->binary_type, &m_binary_type);
+    COPY_WORD(&header->build_options_size, &options_size);
 }
 
 cl_program_binary_type cvk_program::read_binary_header(const unsigned char* src,
-                                                       size_t size) {
+                                                       size_t size,
+                                                       uint32_t& options_size) {
     struct clvk_binary_header* header = (struct clvk_binary_header*)src;
-    if (size < sizeof(header)) {
+    if (size < sizeof(struct clvk_binary_header)) {
         return CL_PROGRAM_BINARY_TYPE_NONE;
     }
     uint32_t magic, version, binary_type;
@@ -850,12 +886,14 @@ cl_program_binary_type cvk_program::read_binary_header(const unsigned char* src,
         cvk_warn_fn("wrong version");
         return CL_PROGRAM_BINARY_TYPE_NONE;
     }
+    COPY_WORD(&options_size, &header->build_options_size);
     return binary_type;
 }
 
 bool cvk_program::read(const unsigned char* src, size_t size) {
     bool success = false;
-    auto binary_type = read_binary_header(src, size);
+    uint32_t options_size = 0;
+    auto binary_type = read_binary_header(src, size, options_size);
     // if the binary does not have a clvk binary header, let's try to read
     // it first as a llvm ir buffer, then as a vulkan spirv buffer.
     if (binary_type == CL_PROGRAM_BINARY_TYPE_NONE) {
@@ -866,7 +904,7 @@ bool cvk_program::read(const unsigned char* src, size_t size) {
             return true;
         }
         cvk_info_fn("llvm bitcode not found, looking for Vulkan SPIR-V binary");
-        if (m_binary.read(src, size)) {
+        if (m_binary->read(src, size)) {
             m_binary_type = CL_PROGRAM_BINARY_TYPE_EXECUTABLE;
             cvk_info_fn("Vulkan SPIR-V binary executable found");
             return true;
@@ -874,10 +912,22 @@ bool cvk_program::read(const unsigned char* src, size_t size) {
         cvk_error_fn("unable to read binary");
         return success;
     }
-
     auto header_size = sizeof(struct clvk_binary_header);
     src += header_size;
     size -= header_size;
+
+    if (options_size > size) {
+        cvk_error_fn(
+            "options_size is bigger than the remaining size of the program");
+        return false;
+    }
+
+    std::string build_options;
+    build_options.resize(options_size);
+    memcpy(build_options.data(), src, options_size);
+    m_build_options = cvk_build_options(build_options);
+    src += options_size;
+    size -= options_size;
 
     switch (binary_type) {
     case CL_PROGRAM_BINARY_TYPE_LIBRARY:
@@ -885,7 +935,7 @@ bool cvk_program::read(const unsigned char* src, size_t size) {
         success = read_llvm_bitcode(src, size);
         break;
     case CL_PROGRAM_BINARY_TYPE_EXECUTABLE:
-        success = m_binary.read(src, size);
+        success = m_binary->read(src, size);
         break;
     }
     if (success) {
@@ -898,27 +948,56 @@ bool cvk_program::write(unsigned char* dst) const {
     write_binary_header(dst);
     dst += sizeof(struct clvk_binary_header);
 
+    auto build_options = m_build_options.preserved_options();
+    memcpy(dst, build_options.data(), build_options.size());
+    dst += build_options.size();
+
     switch (m_binary_type) {
     case CL_PROGRAM_BINARY_TYPE_LIBRARY:
     case CL_PROGRAM_BINARY_TYPE_COMPILED_OBJECT:
         memcpy(dst, m_ir.data(), m_ir.size());
         return true;
     case CL_PROGRAM_BINARY_TYPE_EXECUTABLE:
-        return m_binary.write(dst);
+        return m_binary->write(dst);
     }
     return false;
 }
 
 size_t cvk_program::binary_size() const {
-    auto header_size = sizeof(struct clvk_binary_header);
+    auto header_and_options_size = sizeof(struct clvk_binary_header) +
+                                   m_build_options.preserved_options().size();
     switch (m_binary_type) {
     case CL_PROGRAM_BINARY_TYPE_LIBRARY:
     case CL_PROGRAM_BINARY_TYPE_COMPILED_OBJECT:
-        return header_size + m_ir.size();
+        return header_and_options_size + m_ir.size();
     case CL_PROGRAM_BINARY_TYPE_EXECUTABLE:
-        return header_size + m_binary.size();
+        return header_and_options_size + m_binary->size();
     }
     return 0;
+}
+
+static std::string quote_options_for_shell(const std::string& options) {
+    std::string quoted;
+    std::string token;
+    bool in_quotes = false;
+    auto flush_token = [&]() {
+        if (!token.empty()) {
+            quoted += shell_quote_token(token);
+            quoted += ' ';
+            token.clear();
+        }
+    };
+    for (char c : options) {
+        if (c == '"') {
+            in_quotes = !in_quotes;
+        } else if (c == ' ' && !in_quotes) {
+            flush_token();
+        } else {
+            token += c;
+        }
+    }
+    flush_token();
+    return quoted;
 }
 
 std::string cvk_program::prepare_build_options(const cvk_device* device) const {
@@ -926,7 +1005,7 @@ std::string cvk_program::prepare_build_options(const cvk_device* device) const {
     std::string options;
     if (m_build_options.size() > 0) {
         options += " ";
-        options += m_build_options;
+        options += m_build_options.str();
     }
     const bool denorms_are_zero =
         options.find("-cl-denorms-are-zero") != std::string::npos ||
@@ -967,24 +1046,29 @@ std::string cvk_program::prepare_build_options(const cvk_device* device) const {
     // Denorm options
     std::vector<std::string> denormPreserve;
     std::vector<std::string> denormFlushToZero;
-    if (device->supports_fp16() && !denorms_are_zero &&
-        device->supports_denorm_preserve_16()) {
-        denormPreserve.push_back("16");
-    } else if (device->supports_fp16() && denorms_are_zero &&
-               device->supports_denorm_ftz_16()) {
-        denormFlushToZero.push_back("16");
+    if (device->supports_fp16()) {
+        if ((denorms_are_zero ||
+             config.denorm_support_masked().count("16") > 0) &&
+            device->supports_denorm_ftz_16()) {
+            denormFlushToZero.push_back("16");
+        } else if (device->supports_denorm_preserve_16()) {
+            denormPreserve.push_back("16");
+        }
     }
-    if (!denorms_are_zero && device->supports_denorm_preserve_32()) {
-        denormPreserve.push_back("32");
-    } else if (denorms_are_zero && device->supports_denorm_ftz_32()) {
+    if ((denorms_are_zero || config.denorm_support_masked().count("32") > 0) &&
+        device->supports_denorm_ftz_32()) {
         denormFlushToZero.push_back("32");
+    } else if (device->supports_denorm_preserve_32()) {
+        denormPreserve.push_back("32");
     }
-    if (device->supports_fp64() && !denorms_are_zero &&
-        device->supports_denorm_preserve_64()) {
-        denormPreserve.push_back("64");
-    } else if (device->supports_fp64() && denorms_are_zero &&
-               device->supports_denorm_ftz_64()) {
-        denormFlushToZero.push_back("64");
+    if (device->supports_fp64()) {
+        if ((denorms_are_zero ||
+             config.denorm_support_masked().count("64") > 0) &&
+            device->supports_denorm_ftz_64()) {
+            denormFlushToZero.push_back("64");
+        } else if (device->supports_denorm_preserve_64()) {
+            denormPreserve.push_back("64");
+        }
     }
     // If those options are already specified, let the user choose its
     // configuration
@@ -997,6 +1081,26 @@ std::string cvk_program::prepare_build_options(const cvk_device* device) const {
             options +=
                 " -denorm-flush-to-zero=" + join(',', denormFlushToZero) + " ";
         }
+    }
+
+    // Signed zero preserve options
+    std::vector<std::string> signedZeroPreserve;
+    if (device->supports_fp16() &&
+        device->supports_signed_zero_inf_nan_preserve_16()) {
+        signedZeroPreserve.push_back("16");
+    }
+    if (device->supports_signed_zero_inf_nan_preserve_32()) {
+        signedZeroPreserve.push_back("32");
+    }
+    if (device->supports_fp64() &&
+        device->supports_signed_zero_inf_nan_preserve_64()) {
+        signedZeroPreserve.push_back("64");
+    }
+    if ((options.find("-signed-zero-inf-nan-preserve=") == std::string::npos) &&
+        !signedZeroPreserve.empty()) {
+        options +=
+            " -signed-zero-inf-nan-preserve=" + join(',', signedZeroPreserve) +
+            " ";
     }
 
     // Features
@@ -1021,30 +1125,12 @@ std::string cvk_program::prepare_build_options(const cvk_device* device) const {
         options += "-cl-arm-non-uniform-work-group-size";
     }
 
-    // split options into a vector
-    std::istringstream iss(options);
-    std::vector<std::string> vector_options;
-    std::string token;
-    while (std::getline(iss, token, ' ')) {
-        vector_options.push_back(token);
-    }
-
-    // loop through the options and quote the ones that need it
-    std::string quoted_options;
-    for (size_t i = 0; i < vector_options.size(); i++) {
-        if (vector_options[i].empty()) {
-            continue;
-        }
-        if (vector_options[i].find("-") == 0) {
-            quoted_options += vector_options[i];
-        } else {
-            quoted_options += "\"" + vector_options[i] + "\"";
-        }
-        quoted_options += " ";
-    }
-
-    return quoted_options;
+    return quote_options_for_shell(options);
 }
+
+#if COMPILER_AVAILABLE && defined(CLSPV_ONLINE_COMPILER)
+static std::mutex g_llvm_compile_mutex;
+#endif
 
 cl_int cvk_program::parse_user_spec_constants() {
 #if COMPILER_AVAILABLE && ENABLE_SPIRV_IL
@@ -1072,7 +1158,7 @@ cl_int cvk_program::parse_user_spec_constants() {
 
     std::string cmd_spv{config.llvmspirv_bin()};
     cmd_spv += " --spec-const-info ";
-    cmd_spv += llvmspirv_input_file;
+    cmd_spv += shell_quote_token(llvmspirv_input_file);
 
     std::string output = "";
     cvk_exec(cmd_spv, &output);
@@ -1110,8 +1196,7 @@ cl_int cvk_program::parse_user_spec_constants() {
     SPIRV::TranslatorOpts translator_opts;
     // We don't need llvm-spirv to validate extensions for us.
     translator_opts.enableAllExtensions();
-    static std::mutex llvmspirv_compile_mutex;
-    std::lock_guard<std::mutex> llvmspirv_compile_lock(llvmspirv_compile_mutex);
+    std::lock_guard<std::mutex> llvm_compile_lock(g_llvm_compile_mutex);
 
     std::vector<llvm::SpecConstInfoTy> spec_const_info;
 
@@ -1162,6 +1247,13 @@ cl_build_status cvk_program::do_build_inner_offline(bool build_to_ir,
         std::string llvmspirv_input_file =
             append_paths(tmp_folder, "source.spv");
         clspv_input_file += ".bc";
+        // The paths inherit the temp directory, which can contain spaces or
+        // shell special characters; quote each path once for the command
+        // lines below.
+        const std::string clspv_input_file_quoted =
+            shell_quote_token(clspv_input_file);
+        const std::string llvmspirv_input_file_quoted =
+            shell_quote_token(llvmspirv_input_file);
         if (!save_il_to_file(llvmspirv_input_file, m_il)) {
             cvk_error_fn("Couldn't save IL to file!");
             return CL_BUILD_ERROR;
@@ -1215,9 +1307,9 @@ cl_build_status cvk_program::do_build_inner_offline(bool build_to_ir,
 
         cmd_spv += " -r ";
         cmd_spv += " -o ";
-        cmd_spv += clspv_input_file;
+        cmd_spv += clspv_input_file_quoted;
         cmd_spv += " ";
-        cmd_spv += llvmspirv_input_file;
+        cmd_spv += llvmspirv_input_file_quoted;
 
         // Call the translator
         int status = cvk_exec(cmd_spv);
@@ -1227,7 +1319,7 @@ cl_build_status cvk_program::do_build_inner_offline(bool build_to_ir,
             return CL_BUILD_ERROR;
         }
 
-        cmd += clspv_input_file;
+        cmd += clspv_input_file_quoted;
         cmd += " ";
 #endif // ENABLE_SPIRV_IL
     } else if (m_operation == build_operation::link) {
@@ -1245,7 +1337,7 @@ cl_build_status cvk_program::do_build_inner_offline(bool build_to_ir,
                 cvk_error_fn("Couldn't save source to file!");
                 return CL_BUILD_ERROR;
             }
-            cmd += input_file;
+            cmd += shell_quote_token(input_file);
             cmd += " ";
         }
     } else {
@@ -1255,17 +1347,15 @@ cl_build_status cvk_program::do_build_inner_offline(bool build_to_ir,
                 cvk_error_fn("Couldn't save source to file!");
                 return CL_BUILD_ERROR;
             }
-            cmd += clspv_input_file;
-            cmd += " ";
         } else {
             clspv_input_file += ".cl";
             if (!save_string_to_file(clspv_input_file, m_source)) {
                 cvk_error_fn("Couldn't save source to file!");
                 return CL_BUILD_ERROR;
             }
-            cmd += clspv_input_file;
-            cmd += " ";
         }
+        cmd += shell_quote_token(clspv_input_file);
+        cmd += " ";
     }
 
     std::string clspv_output_file = append_paths(tmp_folder, "compiled");
@@ -1277,7 +1367,7 @@ cl_build_status cvk_program::do_build_inner_offline(bool build_to_ir,
 
     cmd += build_options;
     cmd += " -o ";
-    cmd += clspv_output_file;
+    cmd += shell_quote_token(clspv_output_file);
 
     // Call clspv
     int status = cvk_exec(cmd, &m_build_log);
@@ -1298,7 +1388,7 @@ cl_build_status cvk_program::do_build_inner_offline(bool build_to_ir,
         }
     } else {
         const char* filename = clspv_output_file.c_str();
-        if (!m_binary.load(filename)) {
+        if (!m_binary->load(filename)) {
             cvk_error("Could not load SPIR-V binary from \"%s\"", filename);
             return CL_BUILD_ERROR;
         }
@@ -1306,7 +1396,7 @@ cl_build_status cvk_program::do_build_inner_offline(bool build_to_ir,
 
     cvk_info("Loaded %s binary from \"%s\", size = %zu %s",
              build_to_ir ? "IR" : "SPIR-V", clspv_output_file.c_str(),
-             build_to_ir ? m_ir.size() : m_binary.code().size(),
+             build_to_ir ? m_ir.size() : m_binary->code().size(),
              build_to_ir ? "bytes" : "words");
 
     return CL_BUILD_SUCCESS;
@@ -1321,6 +1411,7 @@ cl_build_status cvk_program::do_build_inner_online(
                    "build_options", TRACE_STRING(build_options.c_str()));
     cvk_info_fn("build_from_il %u - build_to_ir %u", build_from_il,
                 build_to_ir);
+    std::string il_ir;
     if (build_from_il) {
 #ifndef ENABLE_SPIRV_IL
         cvk_error_fn("Could not build from il because clvk has been built with "
@@ -1362,9 +1453,7 @@ cl_build_status cvk_program::do_build_inner_online(
         // global variable that are not thread safe. Thus, we need to lock call
         // to llvm-spirv in order to ensure a thread safe execution.
         {
-            static std::mutex llvmspirv_compile_mutex;
-            std::lock_guard<std::mutex> llvmspirv_compile_lock(
-                llvmspirv_compile_mutex);
+            std::lock_guard<std::mutex> llvm_compile_lock(g_llvm_compile_mutex);
             std::vector<const char*> llvmArgv{
                 "llvm-spirv(online)",
             };
@@ -1378,8 +1467,7 @@ cl_build_status cvk_program::do_build_inner_online(
             }
         }
 
-        m_source.clear();
-        llvm::raw_string_ostream spirv_stream(m_source);
+        llvm::raw_string_ostream spirv_stream(il_ir);
         llvm::WriteBitcodeToFile(*llvm_module, spirv_stream);
 #endif // ENABLE_SPIRV_IL
     }
@@ -1389,8 +1477,7 @@ cl_build_status cvk_program::do_build_inner_online(
     // variable that are not thread safe. Thus, we need to lock call to clspv in
     // order to ensure a thread safe execution.
     {
-        static std::mutex clspv_compile_mutex;
-        std::lock_guard<std::mutex> clspv_compile_lock(clspv_compile_mutex);
+        std::lock_guard<std::mutex> llvm_compile_lock(g_llvm_compile_mutex);
         std::vector<std::string> programs;
         if (m_operation == build_operation::link) {
             for (auto input_program : m_input_programs) {
@@ -1403,6 +1490,8 @@ cl_build_status cvk_program::do_build_inner_online(
                 programs.emplace_back(std::string{input_program->m_ir.begin(),
                                                   input_program->m_ir.end()});
             }
+        } else if (build_from_il) {
+            programs.emplace_back(std::move(il_ir));
         } else {
             if (m_source.empty() && !m_ir.empty()) {
                 programs.emplace_back(std::string{m_ir.begin(), m_ir.end()});
@@ -1421,7 +1510,7 @@ cl_build_status cvk_program::do_build_inner_online(
             memcpy(m_ir.data(), ir.data(), size);
         } else {
             status = clspv::CompileFromSourcesStringWithHeaders(
-                programs, headers, build_options, m_binary.raw_binary(),
+                programs, headers, build_options, m_binary->raw_binary(),
                 &m_build_log);
         }
     }
@@ -1492,7 +1581,7 @@ cl_build_status cvk_program::do_build_inner(const cvk_device* device) {
 #else
     // Save headers
     if (m_operation == build_operation::compile) {
-        build_options += "-I" + tmp_folder;
+        build_options += "-I" + shell_quote_token(tmp_folder);
         for (cl_uint i = 0; i < m_num_input_programs; i++) {
             auto fname = append_paths(tmp_folder, m_header_include_names[i]);
             if (!save_string_to_file(fname, m_input_programs[i]->source())) {
@@ -1522,7 +1611,7 @@ cl_build_status cvk_program::do_build_inner(const cvk_device* device) {
 }
 
 void cvk_program::prepare_push_constant_range() {
-    auto& pcs = m_binary.push_constants();
+    auto& pcs = m_binary->push_constants();
 
     uint32_t min_offset = UINT32_MAX;
     uint32_t max_end = 0;
@@ -1536,7 +1625,7 @@ void cvk_program::prepare_push_constant_range() {
         add_pc_range(pc_pcd.second.offset, pc_pcd.second.size);
     }
 
-    for (const auto& kname_args : m_binary.kernels_arguments()) {
+    for (const auto& kname_args : m_binary->kernels_arguments()) {
         for (const auto& arg : kname_args.second) {
             if (arg.is_pushconstant()) {
                 add_pc_range(arg.offset, arg.size);
@@ -1544,7 +1633,7 @@ void cvk_program::prepare_push_constant_range() {
         }
     }
 
-    for (const auto& kname_mds : m_binary.image_metadata()) {
+    for (const auto& kname_mds : m_binary->image_metadata()) {
         for (const auto& md : kname_mds.second) {
             if (md.second.has_valid_order()) {
                 add_pc_range(md.second.order_offset, sizeof(uint32_t));
@@ -1555,7 +1644,7 @@ void cvk_program::prepare_push_constant_range() {
         }
     }
 
-    for (const auto& kname_mds : m_binary.sampler_metadata()) {
+    for (const auto& kname_mds : m_binary->sampler_metadata()) {
         for (const auto& md : kname_mds.second) {
             add_pc_range(md.second, sizeof(uint32_t));
         }
@@ -1575,10 +1664,13 @@ void cvk_program::prepare_push_constant_range() {
                              max_end - min_offset};
 }
 
-bool cvk_program::check_capabilities(const cvk_device* device) {
+bool cvk_program::parse_spirv_capabilities(const cvk_device* device,
+                                           bool check_support) {
+    m_uses_subgroups = false;
+
     // Get list of required SPIR-V capabilities.
     std::vector<spv::Capability> capabilities;
-    if (!m_binary.get_capabilities(capabilities)) {
+    if (!m_binary->get_capabilities(capabilities)) {
         cvk_error("Failed to get required SPIR-V capabilities.");
         return false;
     }
@@ -1587,7 +1679,22 @@ bool cvk_program::check_capabilities(const cvk_device* device) {
     for (auto c : capabilities) {
         cvk_info_fn("Program requires SPIR-V capability %d (%s).", c,
                     spirv_capability_to_string(c));
-        if (!device->supports_capability(c)
+        switch (c) {
+        case spv::CapabilityGroupNonUniform:
+        case spv::CapabilityGroupNonUniformVote:
+        case spv::CapabilityGroupNonUniformBallot:
+        case spv::CapabilityGroupNonUniformShuffle:
+        case spv::CapabilityGroupNonUniformShuffleRelative:
+        case spv::CapabilityGroupNonUniformArithmetic:
+        case spv::CapabilityGroupNonUniformClustered:
+        case spv::CapabilityGroupNonUniformQuad:
+        case spv::CapabilityGroupNonUniformRotateKHR:
+            m_uses_subgroups = true;
+            break;
+        default:
+            break;
+        }
+        if ((check_support && !device->supports_capability(c))
 #ifdef CLVK_UNIT_TESTING_ENABLED
             || config.force_check_capabilities_error()
 #endif
@@ -1604,10 +1711,27 @@ bool cvk_program::check_capabilities(const cvk_device* device) {
 }
 
 void cvk_program::do_build() {
-    // Destroy entry points from previous build
-    m_entry_points.clear();
-
     auto device = m_context->device();
+
+    // Clear old state immediately
+    if (m_operation != build_operation::build_binary) {
+        m_binary = std::make_unique<spir_binary>(device->vulkan_spirv_env());
+        m_binary_type = CL_PROGRAM_BINARY_TYPE_NONE;
+    }
+    if (!loaded_from_binary()) {
+        m_ir.clear();
+    }
+    m_stripped_binary.clear();
+    vkDestroyShaderModule(device->vulkan_device(), m_shader_module, nullptr);
+    m_shader_module = VK_NULL_HANDLE;
+    for (auto& s : m_literal_samplers) {
+        s->release();
+    }
+    m_literal_samplers.clear();
+    m_module_constant_data_buffer.reset();
+    m_pipeline_cache = VK_NULL_HANDLE;
+    m_entry_points.clear();
+    m_build_log.clear();
 
     if (m_operation != build_operation::build_binary) {
         cl_build_status status = do_build_inner(device);
@@ -1620,7 +1744,7 @@ void cvk_program::do_build() {
     }
 
     // Load descriptor map
-    if (!m_binary.load_descriptor_map()) {
+    if (!m_binary->load_descriptor_map()) {
         cvk_error("Could not load descriptor map for SPIR-V binary.");
         complete_operation(device, CL_BUILD_ERROR);
         return;
@@ -1634,7 +1758,7 @@ void cvk_program::do_build() {
     prepare_push_constant_range();
 
     bool cache_hit =
-        device->get_pipeline_cache(m_binary.code(), m_pipeline_cache);
+        device->get_pipeline_cache(m_binary->code(), m_pipeline_cache);
     if (m_pipeline_cache == VK_NULL_HANDLE) {
         complete_operation(device, CL_BUILD_ERROR);
         return;
@@ -1647,7 +1771,7 @@ void cvk_program::do_build() {
             spirv_validation_options validation_options{};
             validation_options.uniform_buffer_std_layout =
                 m_context->device()->supports_ubo_stdlayout();
-            if (!validate_binary(m_binary, validation_options)) {
+            if (!validate_binary(*m_binary, validation_options)) {
                 complete_operation(device, CL_BUILD_ERROR);
                 return;
             }
@@ -1656,7 +1780,8 @@ void cvk_program::do_build() {
 
     // Check capabilities against the device.
     if ((m_binary_type == CL_PROGRAM_BINARY_TYPE_EXECUTABLE) &&
-        !config.skip_spirv_capability_check && !check_capabilities(device)) {
+        !parse_spirv_capabilities(device,
+                                  !config.skip_spirv_capability_check())) {
         cvk_error("Missing support for required SPIR-V capabilities.");
         complete_operation(device, CL_BUILD_ERROR);
         return;
@@ -1678,8 +1803,8 @@ void cvk_program::do_build() {
     // by the Vulkan implementation. This stripped binary is stored separately
     // from |m_binary| because clvk needs to be able to provide the binary with
     // reflection information for clGetProgramInfo.
-    const uint32_t* spir_data = m_binary.spir_data();
-    size_t spir_size = m_binary.spir_size();
+    const uint32_t* spir_data = m_binary->spir_data();
+    size_t spir_size = m_binary->spir_size();
     const bool should_strip_reflection =
         !device->is_vulkan_extension_enabled(
             VK_KHR_SHADER_NON_SEMANTIC_INFO_EXTENSION_NAME)
@@ -1688,7 +1813,7 @@ void cvk_program::do_build() {
 #endif
         ;
     if (should_strip_reflection) {
-        if (!m_binary.strip_reflection(&m_stripped_binary)) {
+        if (!m_binary->strip_reflection(&m_stripped_binary)) {
             cvk_error_fn("couldn't strip reflection from SPIR-V module");
             complete_operation(device, CL_BUILD_ERROR);
             return;
@@ -1728,6 +1853,11 @@ cl_int cvk_program::build(build_operation operation, cl_uint num_devices,
                           cvk_program_callback cb, void* data) {
     std::lock_guard<std::mutex> lock(m_lock);
 
+    // Check if there are kernel objects attached to program
+    if (!m_kernels.empty()) {
+        return CL_INVALID_OPERATION;
+    }
+
     // Check if there is already a build in progress
     // TODO: Allow concurrent builds targeting different devices
     if (std::count_if(m_dev_status.begin(), m_dev_status.end(),
@@ -1739,13 +1869,28 @@ cl_int cvk_program::build(build_operation operation, cl_uint num_devices,
 
     retain();
 
-    for (cl_uint i = 0; i < num_input_programs; i++) {
-        cvk_program* iprog =
-            const_cast<cvk_program*>(icd_downcast(input_programs[i]));
-        m_input_programs.push_back(iprog);
-        if (header_include_names != nullptr) {
-            m_header_include_names.push_back(header_include_names[i]);
+    m_input_programs.clear();
+    m_header_include_names.clear();
+    if (num_input_programs > 0) {
+        std::vector<cvk_preserved_options> input_preserved;
+        for (cl_uint i = 0; i < num_input_programs; i++) {
+            cvk_program* iprog =
+                const_cast<cvk_program*>(icd_downcast(input_programs[i]));
+            m_input_programs.push_back(iprog);
+            if (header_include_names != nullptr) {
+                m_header_include_names.push_back(header_include_names[i]);
+            }
+            input_preserved.push_back(
+                cvk_preserved_options::from_string(iprog->build_options()));
         }
+        auto merged_preserved = cvk_preserved_options::merge(input_preserved);
+        m_build_options = cvk_build_options(options != nullptr ? options : "",
+                                            merged_preserved);
+    } else if (loaded_from_binary()) {
+        m_build_options = cvk_build_options(options != nullptr ? options : "",
+                                            m_build_options.preserved());
+    } else {
+        m_build_options = cvk_build_options(options != nullptr ? options : "");
     }
 
     // Mark build in-progress and save devices
@@ -1757,10 +1902,6 @@ cl_int cvk_program::build(build_operation operation, cl_uint num_devices,
         for (cl_uint i = 0; i < num_devices; i++) {
             m_dev_status[icd_downcast(device_list[i])] = CL_BUILD_IN_PROGRESS;
         }
-    }
-
-    if (options != nullptr) {
-        m_build_options = options;
     }
     m_num_input_programs = num_input_programs;
     m_operation = operation;
@@ -1810,10 +1951,10 @@ cvk_entry_point::cvk_entry_point(cvk_device* dev, cvk_program* program,
     : m_device(dev), m_context(program->context()), m_program(program),
       m_name(name), m_pod_descriptor_type(VK_DESCRIPTOR_TYPE_MAX_ENUM),
       m_pod_buffer_size(0u), m_has_pod_arguments(false),
-      m_has_pod_buffer_arguments(false), m_sampler_metadata(nullptr),
-      m_image_metadata(nullptr), m_descriptor_pool(VK_NULL_HANDLE),
-      m_pipeline_layout(VK_NULL_HANDLE), m_nb_descriptor_set_allocated(0),
-      m_first_allocation_failure(true) {
+      m_has_pod_buffer_arguments(false), m_uses_printf(false),
+      m_sampler_metadata(nullptr), m_image_metadata(nullptr),
+      m_descriptor_pool(VK_NULL_HANDLE), m_pipeline_layout(VK_NULL_HANDLE),
+      m_nb_descriptor_set_allocated(0), m_first_allocation_failure(true) {
     TRACE_CNT_VAR_INIT(descriptor_set_allocated_counter,
                        "clvk-entry_point_" + std::to_string((uintptr_t)this),
                        dev->track());
@@ -1906,7 +2047,14 @@ bool cvk_entry_point::build_descriptor_sets_layout_bindings_for_arguments(
         case kernel_argument_kind::pod_ubo:
         case kernel_argument_kind::pointer_ubo:
             if (!pod_found) {
-                if (arg.kind == kernel_argument_kind::pod) {
+                bool has_ssbo_pod = false;
+                for (auto const& a : m_args) {
+                    if (a.kind == kernel_argument_kind::pod) {
+                        has_ssbo_pod = true;
+                        break;
+                    }
+                }
+                if (has_ssbo_pod) {
                     dt = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
                 } else if (arg.kind == kernel_argument_kind::pod_ubo ||
                            arg.kind == kernel_argument_kind::pointer_ubo) {
@@ -2056,6 +2204,12 @@ cl_int cvk_entry_point::init() {
         m_args.begin(), m_args.end(),
         [](kernel_argument a, kernel_argument b) { return a.pos < b.pos; });
 
+    m_uses_printf = m_program->kernel_flags(m_name) &
+                    NonSemanticClspvReflectionMayUsePrintf;
+    if (m_uses_printf) {
+        m_printf_descriptors = m_program->printf_descriptors();
+    }
+
     // Create Descriptor Sets Layout
     std::unordered_map<VkDescriptorType, uint32_t> bindingTypes;
     if (!build_descriptor_sets_layout_bindings_for_literal_samplers(
@@ -2077,7 +2231,7 @@ cl_int cvk_entry_point::init() {
 
     // Do we have POD arguments?
     for (auto& arg : m_args) {
-        if (arg.is_pod()) {
+        if (arg.is_pod() || arg.is_pushconstant()) {
             m_has_pod_arguments = true;
             m_pod_buffer_size =
                 std::max(m_pod_buffer_size, arg.offset + arg.size);
@@ -2162,7 +2316,8 @@ cl_int cvk_entry_point::init() {
 }
 
 VkPipeline
-cvk_entry_point::create_pipeline(const cvk_spec_constant_map& spec_constants) {
+cvk_entry_point::create_pipeline(const cvk_spec_constant_map& spec_constants,
+                                 const std::optional<uint32_t>& subgroup_size) {
     std::lock_guard<std::mutex> lock(m_pipeline_cache_lock);
 
     // Check for a cached pipeline using the same specialization constants
@@ -2193,24 +2348,12 @@ cvk_entry_point::create_pipeline(const cvk_spec_constant_map& spec_constants) {
     void* pipelineShaderStageCreateInfoPNext = nullptr;
     VkPipelineShaderStageRequiredSubgroupSizeCreateInfo
         reqdSubgroupSizeCreateInfo;
-    if (m_device->supports_subgroup_size_selection()) {
-        auto reqdSubgroupSize = m_program->required_sub_group_size(m_name);
-        if (reqdSubgroupSize > m_device->max_sub_group_size() ||
-            reqdSubgroupSize < m_device->min_sub_group_size()) {
-            if (reqdSubgroupSize != 0) {
-                cvk_error_fn("required subgroup size '%u' for '%s' is out of "
-                             "the supported range [%u, %u]",
-                             reqdSubgroupSize, m_name.c_str(),
-                             m_device->min_sub_group_size(),
-                             m_device->max_sub_group_size());
-                return VK_NULL_HANDLE;
-            }
-            reqdSubgroupSize = m_device->sub_group_size();
-        }
+    if (m_device->supports_subgroup_size_selection() &&
+        subgroup_size.has_value()) {
         reqdSubgroupSizeCreateInfo.sType =
             VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO;
         reqdSubgroupSizeCreateInfo.pNext = nullptr;
-        reqdSubgroupSizeCreateInfo.requiredSubgroupSize = reqdSubgroupSize;
+        reqdSubgroupSizeCreateInfo.requiredSubgroupSize = subgroup_size.value();
         pipelineShaderStageCreateInfoPNext = &reqdSubgroupSizeCreateInfo;
     }
 
@@ -2320,9 +2463,4 @@ std::unique_ptr<cvk_buffer> cvk_entry_point::allocate_pod_buffer() {
     }
 
     return buffer;
-}
-
-bool cvk_entry_point::uses_printf() const {
-    return m_program->kernel_flags(m_name) &
-           NonSemanticClspvReflectionMayUsePrintf;
 }

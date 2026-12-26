@@ -468,8 +468,8 @@ static Rules parseRulesHelper(const string& sOrig, bool allowKomi) {
         bool suc = Global::tryStringToFloat(s.substr(0,endIdx),komi);
         if(!suc)
           throw IOError("Could not parse rules: " + sOrig);
-        if(!std::isfinite(komi) || komi > 1e5 || komi < -1e5)
-          throw IOError("Could not parse rules: " + sOrig);
+        if(komi < Rules::MIN_USER_KOMI || komi > Rules::MAX_USER_KOMI || !Rules::komiIsIntOrHalfInt(komi))
+          throw IOError("Komi value is not a half-integer or is too extreme in rules: " + sOrig);
         rules.komi = komi;
         komiSpecified = true;
         s = s.substr(endIdx);
@@ -620,3 +620,6 @@ const Hash128 Rules::ZOBRIST_FRIENDLY_PASS_OK_HASH =   //Based on sha256 hash of
 
 const Hash128 Rules::ZOBRIST_PASS_ALIVE_UNDER_SUICIDE_HASH =   //Based on sha256 hash of Rules::ZOBRIST_PASS_ALIVE_UNDER_SUICIDE_HASH
   Hash128(0x3094018861134017ULL, 0x706330a293e266aaULL);
+
+const Hash128 Rules::ZOBRIST_EXCLUDE_TERRITORY_ADJ_ATARI_HASH =   //Based on sha256 hash of Rules::ZOBRIST_EXCLUDE_TERRITORY_ADJ_ATARI_HASH
+  Hash128(0x02755c10129903ceULL, 0x786bb096ee2f483dULL);

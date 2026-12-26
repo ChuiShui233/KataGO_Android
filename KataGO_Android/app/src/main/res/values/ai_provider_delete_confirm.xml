@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_delete_provider_confirm_title">Remove provider?</string>
+    <string name="ai_delete_provider_confirm_message">Remove “%1$s”? Its API key and settings will also be deleted.</string>
+    <string name="ai_delete_provider_confirm_primary">Remove provider</string>
+    <string name="ai_delete_provider_confirm_close">Cancel</string>
+</resources>

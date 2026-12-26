@@ -1,0 +1,6 @@
+<resources>
+    <string name="new_game_confirm_title">新しい対局を始めますか？</string>
+    <string name="new_game_confirm_message">現在の対局は終了します。残す場合は先に保存してください。</string>
+    <string name="new_game_confirm_primary">対局を始める</string>
+    <string name="new_game_confirm_close">キャンセル</string>
+</resources>

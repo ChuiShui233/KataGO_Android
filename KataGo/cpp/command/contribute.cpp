@@ -11,6 +11,7 @@
 #include "../dataio/homedata.h"
 #include "../external/nlohmann_json/json.hpp"
 #include "../neuralnet/modelversion.h"
+#include "../neuralnet/nninterface.h"
 #include "../search/asyncbot.h"
 #include "../program/play.h"
 #include "../program/setup.h"
@@ -141,9 +142,33 @@ static void runAndUploadSingleGame(
     );
   }
 
+  //Make sure not to fork games in the middle for rating games!
+  if(gameTask.task.isRatingGame)
+    forkData = NULL;
+
   istringstream taskCfgIn(gameTask.task.config);
-  ConfigParser taskCfg(taskCfgIn);
-  const std::string overrides = gameTask.repIdx < gameTask.task.overrides.size() ? gameTask.task.overrides[gameTask.repIdx] : std::string();
+  const bool allowIncludes = false; //Task configs come from the server
+  ConfigParser taskCfg(taskCfgIn, false, true, allowIncludes);
+  //Consumed at model load time by the backend reference output check rather than here, so just
+  //suppress the unused key warning.
+  taskCfg.markKeyUsed("backendRefTestLenienceFactor");
+  const bool isDistributed = true;
+
+  //Choose the fork to play, if any, here rather than in runGame, using only the task-level config.
+  //A locally queued fork takes priority over the server's start position for this game, and forks
+  //are always played with the task-level config, without this game's per-rep overrides.
+  const InitialPosition* chosenFork = NULL;
+  if(forkData != NULL) {
+    const PlaySettings taskPlaySettings = PlaySettings::loadForSelfplay(taskCfg, isDistributed);
+    chosenFork = forkData->get(rand);
+    if(chosenFork == NULL && taskPlaySettings.sekiForkHackProb > 0 && rand.nextBool(taskPlaySettings.sekiForkHackProb))
+      chosenFork = forkData->getSeki(rand);
+  }
+
+  const std::string overrides =
+    chosenFork != NULL ? std::string() :
+    gameTask.repIdx < gameTask.task.overrides.size() ? gameTask.task.overrides[gameTask.repIdx] :
+    std::string();
   try {
     if(overrides.size() > 0) {
       map<string,string> newkvs = ConfigParser::parseCommaSeparated(overrides);
@@ -161,7 +186,6 @@ static void runAndUploadSingleGame(
 
   SearchParams baseParams;
   PlaySettings playSettings;
-  const bool isDistributed = true;
   try {
     baseParams = Setup::loadSingleParams(taskCfg,Setup::SETUP_FOR_DISTRIBUTED);
     if(gameTask.task.isRatingGame)
@@ -197,10 +221,6 @@ static void runAndUploadSingleGame(
   //Check for unused config keys
   if(warnTaskUnusedKeys)
     taskCfg.warnUnusedKeys(cerr,&logger);
-
-  //Make sure not to fork games in the middle for rating games!
-  if(gameTask.task.isRatingGame)
-    forkData = NULL;
 
   const string gameIdString = Global::uint64ToHexString(rand.nextUInt64());
 
@@ -280,7 +300,10 @@ static void runAndUploadSingleGame(
 
   };
 
-  const Sgf::PositionSample* posSample = gameTask.repIdx < gameTask.task.startPoses.size() ? &(gameTask.task.startPoses[gameTask.repIdx]) : NULL;
+  const Sgf::PositionSample* posSample =
+    chosenFork != NULL ? NULL :
+    gameTask.repIdx < gameTask.task.startPoses.size() ? &(gameTask.task.startPoses[gameTask.repIdx]) :
+    NULL;
   std::function<void(const MatchPairer::BotSpec&, Search*)> afterInitialization = [alwaysIncludeOwnership](const MatchPairer::BotSpec& spec, Search* search) {
     (void)spec;
     if(alwaysIncludeOwnership)
@@ -288,7 +311,8 @@ static void runAndUploadSingleGame(
   };
   FinishedGameData* gameData = gameRunner->runGame(
     seed, botSpecB, botSpecW, forkData, posSample,
-    logger, shouldStopFunc, shouldPause, nullptr, afterInitialization, onEachMove
+    logger, shouldStopFunc, shouldPause, nullptr, afterInitialization, onEachMove,
+    true, chosenFork
   );
 
   if(gameData != NULL && !shouldStopFunc()) {
@@ -447,6 +471,14 @@ int MainCmds::contribute(const vector<string>& args) {
     vector<pair<set<string>,set<string>>> mutexKeySets = Setup::getMutexKeySets();
     userCfg->overrideKeys(newkvs,mutexKeySets);
   }
+  // CUDA and ROCm graphs are always off for contribute, whatever the user config says. On CUDA,
+  // graph replays can crash the process on compute capability 8.6 GPUs when the GPU is shared
+  // (see cudaGraphsOnByDefault in the CUDA backend). ROCm has not been tested for similar bugs
+  // or instability. Marked as used so backends that never read these keys don't warn about them.
+  userCfg->overrideKey("cudaUseCudaGraphs","false");
+  userCfg->overrideKey("rocmUseGraphs","false");
+  userCfg->markAllKeysUsedWithPrefix("cudaUseCudaGraphs");
+  userCfg->markAllKeysUsedWithPrefix("rocmUseGraphs");
 
   if(caCertsFile == "") {
     vector<string> defaultFilesDirs = HomeData::getDefaultFilesDirs();
@@ -529,19 +561,28 @@ int MainCmds::contribute(const vector<string>& args) {
     }
   }
   else {
+    //The proxy value can contain a password, so neither log it nor include it in errors. The connection setup logs
+    //the parsed proxy host, port, and username.
     const char* proxy = NULL;
-    if(proxy == NULL) {
-      proxy = std::getenv("https_proxy");
-      if(proxy != NULL)
-        logger.write(string("Using proxy from environment variable https_proxy: ") + proxy);
-    }
-    if(proxy == NULL) {
-      proxy = std::getenv("http_proxy");
-      if(proxy != NULL)
-        logger.write(string("Using proxy from environment variable http_proxy: ") + proxy);
+    string proxyEnvVar;
+    for(const char* envVar: {"https_proxy", "http_proxy"}) {
+      proxy = std::getenv(envVar);
+      if(proxy != NULL) {
+        proxyEnvVar = envVar;
+        break;
+      }
     }
     if(proxy != NULL) {
-      proxyUrl = Url::parse(proxy,true);
+      logger.write("Using proxy from environment variable " + proxyEnvVar);
+      try {
+        proxyUrl = Url::parse(proxy,true);
+      }
+      catch(const StringError&) {
+        throw StringError(
+          "Could not parse the proxy in environment variable " + proxyEnvVar +
+          ", expected the form http://host:port or http://username:password@host:port"
+        );
+      }
     }
   }
 
@@ -610,11 +651,14 @@ int MainCmds::contribute(const vector<string>& args) {
     watchOngoingGameInFileName = "watchgame.txt";
 
   //Connect to server and get global parameters for the run.
+  //Report any runtime backend detail (e.g. which ONNX execution provider the config
+  //selects) along with the compile-time backend, so the server can distinguish them.
   Client::Connection* connection = new Client::Connection(
     serverUrl,username,password,caCertsFile,
     proxyUrl,
     modelDownloadMirrorBaseUrl,
     mirrorUseProxy,
+    NeuralNet::getRuntimeBackendDetail(*userCfg),
     &logger
   );
   connection->testConnection();
@@ -795,18 +839,19 @@ int MainCmds::contribute(const vector<string>& args) {
     std::unique_ptr<std::ostream> outputEachMove = nullptr;
     std::function<void()> flushOutputEachMove = nullptr;
     if(gameLoopThreadIdx == 0 && watchOngoingGameInFile) {
-      // TODO someday - doesn't handle non-ascii paths.
 #ifdef OS_IS_WINDOWS
+      // Open as a C file so that we can reach the underlying handle and flush it, since otherwise
+      // Windows may not make the writes visible to other programs watching the file.
       FILE* file = NULL;
-      fopen_s(&file, watchOngoingGameInFileName.c_str(), "a");
-      if(file == NULL)
-        throw StringError("Could not open file: " + watchOngoingGameInFileName);
+      FileUtils::open(file, watchOngoingGameInFileName, "a");
       outputEachMove = std::make_unique<std::ofstream>(file);
       flushOutputEachMove = [file]() {
         FlushFileBuffers((HANDLE) _get_osfhandle(_fileno(file)));
       };
 #else
-      outputEachMove = std::make_unique<std::ofstream>(watchOngoingGameInFileName.c_str(), ofstream::app);
+      std::unique_ptr<std::ofstream> out = std::make_unique<std::ofstream>();
+      FileUtils::open(*out, watchOngoingGameInFileName, ofstream::app);
+      outputEachMove = std::move(out);
 #endif
     }
 
@@ -844,7 +889,8 @@ int MainCmds::contribute(const vector<string>& args) {
   auto loadNeuralNetIntoManager =
     [&runParams,&tdataDir,&sgfsDir,&logger,&userCfg,maxSimultaneousGames,maxSimultaneousRatingGamesPossible,&userCfgWarnedYet,
      &invalidModelErrorTimer,&invalidModelErrorEwms,&lastInvalidModelErrorTime,&invalidModelErrorMutex,&shouldPause](
-      SelfplayManager* manager, const Client::ModelInfo modelInfo, const string& modelFile, bool isRatingManager
+      SelfplayManager* manager, const Client::ModelInfo modelInfo, const string& modelFile, bool isRatingManager,
+      double backendRefLenienceFactor
     ) {
     const string& modelName = modelInfo.name;
     if(manager->hasModel(modelName))
@@ -888,9 +934,11 @@ int MainCmds::contribute(const vector<string>& args) {
     }
 
     const int maxSimultaneousGamesThisNet = isRatingManager ? maxSimultaneousRatingGamesPossible : maxSimultaneousGames;
-    const int expectedConcurrentEvals = runParams.maxSearchThreadsAllowed * maxSimultaneousGamesThisNet;
+    //Games here are each effectively single-threaded, so the number of simultaneous games is the
+    //real number of evaluations in flight. Multiplying by maxSearchThreadsAllowed would only
+    //inflate the batch size, and the eigen backend's thread count, past anything that gets used.
+    const int expectedConcurrentEvals = maxSimultaneousGamesThisNet;
     const bool defaultRequireExactNNLen = false;
-    const int defaultMaxBatchSize = maxSimultaneousGamesThisNet;
 
     //Unlike local self-play, which waits to accumulate a fixed number of rows before writing, distributed selfplay writes
     //training data game by game. So we set a buffer size here large enough to always hold all the rows of a game.
@@ -906,7 +954,7 @@ int MainCmds::contribute(const vector<string>& args) {
       const bool disableFP16 = false;
       nnEval = Setup::initializeNNEvaluator(
         modelName,modelFile,modelInfo.sha256,*userCfg,logger,rand,expectedConcurrentEvals,
-        NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+        NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,Setup::MaxBatchSizeRequest::fromConcurrencyStrict(),defaultRequireExactNNLen,disableFP16,
         Setup::SETUP_FOR_DISTRIBUTED
       );
       testAssert(!nnEval->isNeuralNetLess() || modelFile == "/dev/null");
@@ -920,7 +968,7 @@ int MainCmds::contribute(const vector<string>& args) {
         const bool disableFP16 = true;
         nnEval32 = Setup::initializeNNEvaluator(
           modelName,modelFile,modelInfo.sha256,*userCfg,logger,rand,expectedConcurrentEvals,
-          NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+          NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,Setup::MaxBatchSizeRequest::fromConcurrencyStrict(),defaultRequireExactNNLen,disableFP16,
           Setup::SETUP_FOR_DISTRIBUTED
         );
       }
@@ -932,10 +980,14 @@ int MainCmds::contribute(const vector<string>& args) {
       const bool verbose = false;
       const bool quickTest = true;
       // Cap test to avoid spawning too many threads when many selfplay games are running
-      const int maxBatchSizeCap = std::min(4, 1 + nnEval->getMaxBatchSize()/2);
+      const int maxBatchSizeCap = std::min(7, 1 + nnEval->getMaxBatchSize()/2);
       bool fp32BatchSuccessBuf = true;
       bool fp32BatchSuccessBufRect = true;
       const string referenceFileName = "";
+      const bool saveReference = false;
+      const string positionsFileName = "";
+      const double fp32ToleranceFactor = 1.0;
+      const double fp16ToleranceFactor = 1.0;
       const double policyOptimismForTest = 0.25;
       const double pdaForTest = 0.0;
       const double nnPolicyTemperatureForTest = 1.0;
@@ -943,19 +995,19 @@ int MainCmds::contribute(const vector<string>& args) {
       bool success = Tests::runBackendErrorTest(
         nnEval,nnEval32,logger,"19",maxBatchSizeCap,verbose,quickTest,
         policyOptimismForTest,pdaForTest,nnPolicyTemperatureForTest,
-        fp32BatchSuccessBuf,referenceFileName
+        fp32BatchSuccessBuf,referenceFileName,saveReference,positionsFileName,fp32ToleranceFactor,fp16ToleranceFactor
       );
       bool successRect = Tests::runBackendErrorTest(
         nnEval,nnEval32,logger,"rectangle",maxBatchSizeCap,verbose,quickTest,
         policyOptimismForTest,pdaForTest,nnPolicyTemperatureForTest,
-        fp32BatchSuccessBufRect,referenceFileName
+        fp32BatchSuccessBufRect,referenceFileName,saveReference,positionsFileName,fp32ToleranceFactor,fp16ToleranceFactor
       );
 
       fp32BatchSuccessBuf = fp32BatchSuccessBuf && fp32BatchSuccessBufRect;
       success = success && successRect;
 
       if(!fp32BatchSuccessBuf) {
-        logger.write("Error: large GPU numerical errors, unable to continue");
+        logger.write("Error: large GPU numerical errors testing model " + modelName + ", unable to continue");
         shouldStop.store(true);
         shouldStopGracefully.store(true);
         shouldPause->setPermanently(false);
@@ -965,15 +1017,45 @@ int MainCmds::contribute(const vector<string>& args) {
         return false;
       }
       if(!success) {
-        logger.write("Warning: large FP16 errors, using FP32 instead");
+        logger.write("Warning: large FP16 errors on model " + modelName + ", using FP32 instead");
         testAssert(nnEval32 != nnEval);
         delete nnEval;
         nnEval = nnEval32;
       }
       else {
-      logger.write("Testing loaded net okay");
+        logger.write("Testing loaded net okay");
         if(nnEval32 != nnEval)
           delete nnEval32;
+      }
+
+      {
+        //Absolute-output check against compiled-in reference data blended across nets from the run,
+        //run on the final nnEval that will actually be used (post any fp32 fallback).
+        try {
+          const bool refVerbose = false;
+          const string referenceDataFileOverride = "";
+          const string dumpCandidateFileName = "";
+          //Product of the task-config factor and the per-network factor from the server.
+          const double refLenienceFactor = backendRefLenienceFactor * modelInfo.backendRefTestLenienceFactor;
+          bool refSuccess = Tests::runBackendReferenceTest(
+            nnEval,logger,refVerbose,
+            policyOptimismForTest,pdaForTest,nnPolicyTemperatureForTest,
+            refLenienceFactor,
+            referenceDataFileOverride,dumpCandidateFileName
+          );
+          if(!refSuccess) {
+            logger.write("Error: model " + modelName + " outputs deviate from expected reference outputs beyond calibrated bounds, likely a GPU/backend numerical problem, unable to continue");
+            shouldStop.store(true);
+            shouldStopGracefully.store(true);
+            shouldPause->setPermanently(false);
+            delete nnEval;
+            return false;
+          }
+        }
+        catch(const StringError& e) {
+          //Errors running the test itself (as opposed to failed checks) do not stop the client.
+          logger.write(string("Warning: backend reference test failed to run: ") + e.what());
+        }
       }
     }
 
@@ -1132,16 +1214,26 @@ int MainCmds::contribute(const vector<string>& args) {
       bool allowSelfplayTask = !onlyPlayRatingMatches;
 
       Client::Task task;
-      bool suc = connection->getNextTask(task,baseDir,retryOnFailure,allowSelfplayTask,allowRatingTask,taskRepFactor,shouldStopGracefullyFunc);
+      bool suc = connection->getNextTask(task,baseDir,retryOnFailure,allowSelfplayTask,allowRatingTask,taskRepFactor,runParams.dataBoardLen,shouldStopGracefullyFunc);
       if(!suc)
         continue;
       lastTaskQueryTime = timer.getSeconds();
 
       if(task.runName != runParams.runName) {
         throw StringError(
-          "This self-play client was started with the run \"" + task.runName +
-          "\" but the server now appears to be hosting a new run \"" + runParams.runName +
+          "This self-play client was started with the run \"" + runParams.runName +
+          "\" but the server now appears to be hosting a new run \"" + task.runName +
           "\", you may need to re-start this client."
+        );
+      }
+      //Selfplay with a randomly initialized network is not supported, since the client checks the net with
+      //tests before uploading training data, and netless clients would also greatly outrun the server training loop.
+      //Rating games may still use such a network.
+      if(task.doWriteTrainingData && (task.modelBlack.isRandom || task.modelWhite.isRandom)) {
+        throw StringError(
+          "The server sent a selfplay task that uses a randomly initialized network (" +
+          (task.modelBlack.isRandom ? task.modelBlack.name : task.modelWhite.name) +
+          "), but this client only supports selfplay with trained networks."
         );
       }
 
@@ -1233,10 +1325,25 @@ int MainCmds::contribute(const vector<string>& args) {
         whiteManager = selfplayManager;
       }
 
-      suc = loadNeuralNetIntoManager(blackManager,task.modelBlack,modelFileBlack,task.isRatingGame);
+      //Optional lenience factor for the backend reference output check, carried on the task
+      //config the server distributes. Default 1.0 when absent or unparseable, since a bad
+      //value here should not stop the client from playing the game.
+      double backendRefLenienceFactor = 1.0;
+      try {
+        istringstream taskCfgIn(task.config);
+        const bool allowIncludes = false; //Task configs come from the server
+        ConfigParser taskCfg(taskCfgIn, false, true, allowIncludes);
+        if(taskCfg.contains("backendRefTestLenienceFactor"))
+          backendRefLenienceFactor = taskCfg.getDouble("backendRefTestLenienceFactor", 0.01, 10000.0);
+      }
+      catch(const StringError& e) {
+        (void)e;
+      }
+
+      suc = loadNeuralNetIntoManager(blackManager,task.modelBlack,modelFileBlack,task.isRatingGame,backendRefLenienceFactor);
       if(!suc)
         continue;
-      suc = loadNeuralNetIntoManager(whiteManager,task.modelWhite,modelFileWhite,task.isRatingGame);
+      suc = loadNeuralNetIntoManager(whiteManager,task.modelWhite,modelFileWhite,task.isRatingGame,backendRefLenienceFactor);
       if(!suc)
         continue;
       if(shouldStopGracefullyFunc())

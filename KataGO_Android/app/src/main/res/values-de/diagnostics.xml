@@ -1,0 +1,15 @@
+<resources>
+    <string name="diagnostics_title">Engine-Protokoll und Leistung</string>
+    <string name="diagnostics_startup">Protokoll beim Engine-Start anzeigen</string>
+    <string name="diagnostics_log">Protokoll</string>
+    <string name="diagnostics_perf">Leistungsanalyse</string>
+    <string name="diagnostics_empty">Warte auf die Engine-Ausgabe…</string>
+    <string name="diagnostics_searching">Aktuelle Suche</string>
+    <string name="diagnostics_last">Letzte Suche</string>
+    <string name="diagnostics_visits">Wurzelbesuche</string>
+    <string name="diagnostics_time">Suchdauer</string>
+    <string name="diagnostics_search_hint">Zeit vom GTP-Befehl bis zur vollständigen Antwort inklusive Wartezeit. Die Rate ergibt sich aus dem Zuwachs an Wurzelbesuchen zwischen der ersten und der neuesten Messung dieser Suche. „—“ bedeutet, dass Daten fehlen.</string>
+    <string name="diagnostics_process">App-Prozess</string>
+    <string name="diagnostics_threads">Threads</string>
+    <string name="diagnostics_process_hint">Residenter Speicher und Threads des gesamten App-Prozesses einschließlich der integrierten OpenCL-Engine, aber ohne die separate CPU-Engine.</string>
+</resources>

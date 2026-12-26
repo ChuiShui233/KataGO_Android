@@ -1,0 +1,15 @@
+<resources>
+    <string name="diagnostics_title">Engine logs and performance</string>
+    <string name="diagnostics_startup">Show logs while starting the engine</string>
+    <string name="diagnostics_log">Logs</string>
+    <string name="diagnostics_perf">Performance</string>
+    <string name="diagnostics_empty">Waiting for engine output…</string>
+    <string name="diagnostics_searching">Current search</string>
+    <string name="diagnostics_last">Last search</string>
+    <string name="diagnostics_visits">Root visits</string>
+    <string name="diagnostics_time">Search time</string>
+    <string name="diagnostics_search_hint">Time from sending the GTP command to its reply, including any wait. Speed uses the change in root visits between the first and latest samples of this search. A dash means insufficient data.</string>
+    <string name="diagnostics_process">App process</string>
+    <string name="diagnostics_threads">Threads</string>
+    <string name="diagnostics_process_hint">Resident memory and thread count for the whole app, including in-process OpenCL but excluding the separate CPU engine.</string>
+</resources>

@@ -1,0 +1,15 @@
+<resources>
+    <string name="diagnostics_title">エンジンログと性能</string>
+    <string name="diagnostics_startup">エンジン起動時にログを表示</string>
+    <string name="diagnostics_log">ログ</string>
+    <string name="diagnostics_perf">性能分析</string>
+    <string name="diagnostics_empty">エンジンの出力を待っています…</string>
+    <string name="diagnostics_searching">現在の探索</string>
+    <string name="diagnostics_last">前回の探索</string>
+    <string name="diagnostics_visits">ルートの訪問回数</string>
+    <string name="diagnostics_time">探索時間</string>
+    <string name="diagnostics_search_hint">GTP コマンド送信から応答完了までの待ち時間を含みます。速度は今回の探索の最初と直近のサンプル間のルート訪問回数の増分から算出します。データ不足の場合は「—」と表示します。</string>
+    <string name="diagnostics_process">アプリのプロセス</string>
+    <string name="diagnostics_threads">スレッド数</string>
+    <string name="diagnostics_process_hint">常駐メモリとスレッド数はアプリ全体の値です。同一プロセスの OpenCL エンジンを含み、別プロセスの CPU エンジンは含みません。</string>
+</resources>

@@ -46,7 +46,6 @@ import io.github.composefluent.component.TextField
 fun AiGuideScreen(
     commentary: AiCommentaryResult?,
     loading: Boolean,
-    offlineMode: Boolean,
     chatHistory: List<AiChatMessage>,
     pendingQuestion: String?,
     guideMode: Boolean,
@@ -82,13 +81,11 @@ fun AiGuideScreen(
                     Text("Debug", fontSize = 12.sp)
                 }
             }
-            if (!offlineMode) {
-                Switcher(
-                    checked = guideMode,
-                    onCheckStateChange = onToggleGuide,
-                    text = stringResource(R.string.ai_commentary_mode),
-                )
-            }
+            Switcher(
+                checked = guideMode,
+                onCheckStateChange = onToggleGuide,
+                text = stringResource(R.string.ai_commentary_mode),
+            )
         }
         Spacer(Modifier.height(8.dp))
         Box(
@@ -146,9 +143,7 @@ fun AiGuideScreen(
                 if (chatHistory.isNotEmpty()) {
                     SubtleButton(onClick = onClearChat) { Text(stringResource(R.string.ai_clear_chat)) }
                 }
-                if (!offlineMode) {
-                    SubtleButton(onClick = { asking = true }) { Text(stringResource(R.string.ai_ask)) }
-                }
+                SubtleButton(onClick = { asking = true }) { Text(stringResource(R.string.ai_ask)) }
             }
         }
         Spacer(Modifier.height(8.dp))

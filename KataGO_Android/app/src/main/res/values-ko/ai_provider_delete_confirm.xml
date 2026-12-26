@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_delete_provider_confirm_title">공급자를 삭제할까요?</string>
+    <string name="ai_delete_provider_confirm_message">‘%1$s’ 공급자를 삭제할까요? API 키와 설정도 함께 삭제됩니다.</string>
+    <string name="ai_delete_provider_confirm_primary">공급자 삭제</string>
+    <string name="ai_delete_provider_confirm_close">취소</string>
+</resources>

@@ -95,7 +95,39 @@ struct cvk_device_properties_adreno_640 : public cvk_device_properties_adreno {
     uint32_t max_compute_units() const override final { return 2; }
 };
 
+struct cvk_device_properties_adreno_x1_85
+    : public cvk_device_properties_adreno {
+    // 6 SPs (matches the number of CCUs, see Mesa's freedreno_devices.py).
+    uint32_t max_compute_units() const override final { return 6; }
+    uint32_t max_first_cmd_batch_size() const override final { return 10; }
+    uint32_t max_cmd_group_size() const override final { return 1; }
+};
+
+static bool isQualcommDevice(const uint32_t vendorID) {
+    const uint32_t QualcommVendorID = 0x5143;
+    return vendorID == QualcommVendorID;
+}
+
+static bool isAdrenoX1_85Device(const uint32_t vendorID,
+                                const uint32_t deviceID) {
+    const uint32_t AdrenoX1_85DeviceID = 0x43050c01;
+    return isQualcommDevice(vendorID) && deviceID == AdrenoX1_85DeviceID;
+}
+
+static bool isAlderLakeDevice(const uint32_t deviceID) {
+    // All Alder Lake (ADL-S/P/N) PCI device IDs are 0x46xx.
+    return (deviceID & 0xff00) == 0x4600;
+}
+
+static bool isRaptorLakeDevice(const uint32_t deviceID) {
+    // Raptor Lake desktop and mobile PCI device IDs are 0xa7xx.
+    return (deviceID & 0xff00) == 0xa700;
+}
+
 struct cvk_device_properties_intel : public cvk_device_properties_virtual {
+    explicit cvk_device_properties_intel(const uint32_t deviceID)
+        : m_deviceID(deviceID) {}
+
     std::string vendor() const override final { return "Intel Corporation"; }
     uint32_t max_first_cmd_batch_size() const override final { return 10; }
     uint32_t max_cmd_group_size() const override final { return 1; }
@@ -116,7 +148,12 @@ struct cvk_device_properties_intel : public cvk_device_properties_virtual {
         return "-hack-mul-extended -hack-convert-to-float "
                "-hack-image1d-buffer-bgra";
     }
-    uint32_t preferred_subgroup_size() const override final { return 16; }
+    uint32_t preferred_subgroup_size() const override final {
+        if (isAlderLakeDevice(m_deviceID) || isRaptorLakeDevice(m_deviceID)) {
+            return 16;
+        }
+        return 32;
+    }
     bool bgra_format_not_supported_for_image1d_buffer() const override final {
         return true;
     }
@@ -124,6 +161,9 @@ struct cvk_device_properties_intel : public cvk_device_properties_virtual {
     image_format_set disabled_image_formats() const override final {
         return image_format_set{{CL_RGB, CL_UNORM_SHORT_565}};
     }
+
+private:
+    const uint32_t m_deviceID;
 };
 
 static bool isIntelDevice(const char* name, const uint32_t vendorID) {
@@ -219,7 +259,7 @@ struct cvk_device_properties_llvmpipe : public cvk_device_properties_virtual {
             "mad",      "rint",        "round",          "rsqrt",
             "signbit",  "sqrt",        "trunc",          "half_cos",
             "half_exp", "half_exp2",   "half_exp10",     "half_rsqrt",
-            "half_sin", "half_sqrt",   "half_tan",
+            "half_sin", "half_sqrt",
         });
     }
     std::string clspv_options() const override final {
@@ -243,16 +283,31 @@ struct cvk_device_properties_nvidia : public cvk_device_properties_virtual {
             "isequal",     "isfinite", "isgreater",   "isgreaterequal",
             "isinf",       "isless",   "islessequal", "islessgreater",
             "isnan",       "isnormal", "isnotequal",  "isordered",
-            "isunordered", "ldexp",    "mad",         "rint",
-            "round",       "rsqrt",    "signbit",     "sqrt",
-            "tanh",        "trunc",
+            "isunordered", "mad",      "rint",        "round",
+            "rsqrt",       "signbit",  "sqrt",        "tanh",
+            "trunc",
         });
+    }
+    std::string clspv_options() const override final {
+        return "-hack-clamp-width -hack-convert-to-float "
+               "-hack-fmul-flush-to-zero=32 -hack-psb-volatile-as-atomic";
     }
 };
 
 static bool isNVIDIADevice(const uint32_t vendorID) {
     const uint32_t NVIDIAVendorID = 0x10de;
     return vendorID == NVIDIAVendorID;
+}
+
+struct cvk_device_properties_powervr : public cvk_device_properties_virtual {
+    std::string vendor() const override final {
+        return "Imagination Technologies";
+    }
+};
+
+static bool isPowerVRDevice(const char* name, const uint32_t vendorID) {
+    const uint32_t ImaginationVendorID = 0x1010;
+    return vendorID == ImaginationVendorID || strncmp(name, "PowerVR", 7) == 0;
 }
 
 #define RETURN(x, ...)                                                         \
@@ -293,8 +348,10 @@ std::unique_ptr<cvk_device_properties> create_cvk_device_properties(
         RETURN(cvk_device_properties_adreno_630);
     } else if (strcmp(name, "Adreno (TM) 640") == 0) {
         RETURN(cvk_device_properties_adreno_640);
+    } else if (isAdrenoX1_85Device(vendorID, deviceID)) {
+        RETURN(cvk_device_properties_adreno_x1_85);
     } else if (isIntelDevice(name, vendorID)) {
-        RETURN(cvk_device_properties_intel);
+        RETURN(cvk_device_properties_intel, deviceID);
     } else if (isAMDDevice(name, vendorID)) {
         RETURN(cvk_device_properties_amd);
     } else if (strcmp(name, "Samsung Xclipse 920") == 0) {
@@ -305,6 +362,8 @@ std::unique_ptr<cvk_device_properties> create_cvk_device_properties(
         RETURN(cvk_device_properties_nvidia);
     } else if (isllvmpipeDevice(vendorID)) {
         RETURN(cvk_device_properties_llvmpipe);
+    } else if (isPowerVRDevice(name, vendorID)) {
+        RETURN(cvk_device_properties_powervr);
     } else {
         cvk_warn("Unrecognized device '%s' (vendorID '0x%x' - deviceID "
                  "'0x%x'), some device properties will be "

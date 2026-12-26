@@ -1,0 +1,11 @@
+<resources>
+    <string name="profile_title">対局者のプロフィール</string>
+    <string name="profile_human">自分の表示名</string>
+    <string name="profile_ai">AI の表示名</string>
+    <string name="profile_choose">画像を選択</string>
+    <string name="profile_remove">画像を削除</string>
+    <string name="profile_reset_name">名前をリセット</string>
+    <string name="profile_crop_avatar">プロフィール画像を切り抜く</string>
+    <string name="profile_crop_background">背景を切り抜く</string>
+    <string name="profile_image_error">画像を開くか保存できませんでした。別の画像を選択するか、空き容量を確認してください。</string>
+</resources>

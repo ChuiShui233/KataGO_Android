@@ -1,6 +1,7 @@
 #include "../neuralnet/desc.h"
 
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <zlib.h>
 
@@ -25,6 +26,12 @@ static void checkWeightFinite(float f, const string& name) {
 #define CHECKFINITE(x, name) \
   { checkWeightFinite((x), name); }
 
+// Bounds on layer sizes read from a model file, far above any real model, so that a malformed file
+// cannot overflow the size computations below.
+static constexpr int MAX_CONV_SIZE = 1024;
+static constexpr int MAX_LAYER_CHANNELS = 1 << 20;
+static constexpr int MAX_ATTENTION_HEADS_OR_DIM = 4096;
+
 //For some strange reason, this function is noticeably faster than
 //float x; in >> x;
 static float readFloatFast(istream& in, string& tmp) {
@@ -41,11 +48,8 @@ static void readFloats(istream& in, size_t numFloats, bool binaryFloats, const s
   buf.resize(numFloats);
   if(!binaryFloats) {
     string tmp;
-    for(size_t i = 0; i<numFloats; i++) {
-      float x = readFloatFast(in,tmp);
-      CHECKFINITE(x,name);
-      buf[i] = x;
-    }
+    for(size_t i = 0; i<numFloats; i++)
+      buf[i] = readFloatFast(in,tmp);
     if(in.fail())
       throw StringError(name + ": could not read float weights. Invalid model - perhaps you are trying to load a .bin.gz model as a .txt.gz model?");
   }
@@ -83,9 +87,14 @@ static void readFloats(istream& in, size_t numFloats, bool binaryFloats, const s
       std::swap(bytes[i*4 + 1], bytes[i*4 + 2]);
     }
 #endif
-    for(size_t i = 0; i<numFloats; i++) {
-      CHECKFINITE(buf[i],name);
-    }
+  }
+
+  //Flush fp32 subnormals to zero. Some model files have such values, which is negligible for behavior
+  //but CPU arithmetic on them is extremely slow.
+  for(size_t i = 0; i<numFloats; i++) {
+    CHECKFINITE(buf[i],name);
+    if(std::fpclassify(buf[i]) == FP_SUBNORMAL)
+      buf[i] = 0.0f;
   }
 }
 
@@ -128,9 +137,18 @@ ConvLayerDesc::ConvLayerDesc(istream& in, bool binaryFloats) {
   if(convXSize % 2 != 1 || convYSize % 2 != 1)
     throw StringError(name + ": convolution filter sizes must be odd, found even sizes");
 
+  // Bound the sizes before multiplying them, so that the weight count cannot overflow. Backends
+  // index weights with int, so the count must also fit in an int.
+  if(convYSize > MAX_CONV_SIZE || convXSize > MAX_CONV_SIZE)
+    throw StringError(name + ": convolution filter size too large");
+  if(inChannels > MAX_LAYER_CHANNELS || outChannels > MAX_LAYER_CHANNELS)
+    throw StringError(name + ": number of in or out channels too large");
+  const size_t numWeights = (size_t)convYSize * convXSize * inChannels * outChannels;
+  if(numWeights > (size_t)INT32_MAX)
+    throw StringError(name + ": too many convolution weights");
+
   // Model file order is y,x,ic,oc
   // Cuda's order is oc,ic,y,x
-  int numWeights = convYSize * convXSize * inChannels * outChannels;
   weights.resize(numWeights);
   int ocStride = convYSize * convXSize * inChannels;
   int icStride = convYSize * convXSize;
@@ -138,7 +156,7 @@ ConvLayerDesc::ConvLayerDesc(istream& in, bool binaryFloats) {
   int xStride = 1;
 
   vector<float> floats;
-  readFloats(in, (size_t)convYSize * convXSize * inChannels * outChannels, binaryFloats, name, floats);
+  readFloats(in, numWeights, binaryFloats, name, floats);
   size_t idx = 0;
   for(int y = 0; y < convYSize; y++) {
     for(int x = 0; x < convXSize; x++) {
@@ -458,15 +476,20 @@ MatMulLayerDesc::MatMulLayerDesc(istream& in, bool binaryFloats) {
   if(inChannels <= 0 || outChannels <= 0)
     throw StringError(name + ": number of in and out channels must be positive");
 
+  if(inChannels > MAX_LAYER_CHANNELS || outChannels > MAX_LAYER_CHANNELS)
+    throw StringError(name + ": number of in or out channels too large");
+  const size_t numWeights = (size_t)inChannels * outChannels;
+  if(numWeights > (size_t)INT32_MAX)
+    throw StringError(name + ": too many matmul weights");
+
   // Model file order is ic,oc
   // Cublas order used is also ic,oc since we transpose
-  int numWeights = inChannels * outChannels;
   weights.resize(numWeights);
   int icStride = outChannels;
   int ocStride = 1;
 
   vector<float> floats;
-  readFloats(in, (size_t)inChannels * outChannels, binaryFloats, name, floats);
+  readFloats(in, numWeights, binaryFloats, name, floats);
   size_t idx = 0;
   for(int ic = 0; ic < inChannels; ic++) {
     for(int oc = 0; oc < outChannels; oc++) {
@@ -1193,6 +1216,9 @@ TransformerAttentionDesc::TransformerAttentionDesc(istream& in, bool binaryFloat
     throw StringError(name + ": numHeads must be divisible by numKVHeads");
   if(qHeadDim < 1 || vHeadDim < 1)
     throw StringError(name + ": head dims must be positive");
+  if(numHeads > MAX_ATTENTION_HEADS_OR_DIM || numKVHeads > MAX_ATTENTION_HEADS_OR_DIM ||
+     qHeadDim > MAX_ATTENTION_HEADS_OR_DIM || vHeadDim > MAX_ATTENTION_HEADS_OR_DIM)
+    throw StringError(name + ": transformer attention head count or head dim too large");
   // RoPE rotates interleaved channel pairs (2p, 2p+1), so qHeadDim must be even when rope is used.
   // All backends assume this (qHeadDim/2 pairs); guard here so an odd qHeadDim fails loudly at load
   // rather than silently dropping the last channel.
@@ -1213,6 +1239,16 @@ TransformerAttentionDesc::TransformerAttentionDesc(istream& in, bool binaryFloat
     throw StringError(name + Global::strprintf(": vProj.outChannels (%d) != numKVHeads*vHeadDim (%d)", vProj.outChannels, numKVHeads * vHeadDim));
   if(outProj.inChannels != numHeads * vHeadDim)
     throw StringError(name + Global::strprintf(": outProj.inChannels (%d) != numHeads*vHeadDim (%d)", outProj.inChannels, numHeads * vHeadDim));
+  // All of the block's inputs and its output have qProj.inChannels channels, which the enclosing
+  // block stack checks against the trunk.
+  if(preLN.numChannels != qProj.inChannels)
+    throw StringError(name + Global::strprintf(": preLN.numChannels (%d) != qProj.inChannels (%d)", preLN.numChannels, qProj.inChannels));
+  if(kProj.inChannels != qProj.inChannels)
+    throw StringError(name + Global::strprintf(": kProj.inChannels (%d) != qProj.inChannels (%d)", kProj.inChannels, qProj.inChannels));
+  if(vProj.inChannels != qProj.inChannels)
+    throw StringError(name + Global::strprintf(": vProj.inChannels (%d) != qProj.inChannels (%d)", vProj.inChannels, qProj.inChannels));
+  if(outProj.outChannels != qProj.inChannels)
+    throw StringError(name + Global::strprintf(": outProj.outChannels (%d) != qProj.inChannels (%d)", outProj.outChannels, qProj.inChannels));
 
   ropeNumKVHeads = 0;
   ropeNumPairs = 0;
@@ -1391,6 +1427,8 @@ TransformerFFNDesc::TransformerFFNDesc(istream& in, bool binaryFloats) {
   }
   linear2 = MatMulLayerDesc(in, binaryFloats);
 
+  if(preLN.numChannels != numChannels)
+    throw StringError(name + Global::strprintf(": preLN.numChannels (%d) != numChannels (%d)", preLN.numChannels, numChannels));
   if(linear1.inChannels != numChannels)
     throw StringError(name + Global::strprintf(": linear1.inChannels (%d) != numChannels (%d)", linear1.inChannels, numChannels));
   if(linear1.outChannels != ffnChannels)
@@ -2424,6 +2462,26 @@ ModelPostProcessParams::~ModelPostProcessParams()
 
 //-----------------------------------------------------------------------------
 
+void ModelDesc::checkNameValid(const string& name) {
+  if(name.size() <= 0)
+    throw StringError("Model name is empty, a nonempty model name is required");
+  if(name.size() > 96)
+    throw StringError("Model name is too long (" + Global::intToString((int)name.size()) + " chars, max 96): " + name);
+  for(char c : name) {
+    bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    if(!ok)
+      throw StringError("Model name must contain only alphanumeric characters, underscores, and hyphens: " + name);
+  }
+}
+
+ModelDesc::ArchSummary::ArchSummary()
+  : present(false),
+    trunkSpatialConvDepth(0.0),
+    numParameters(0),
+    hasAnyTransformerBlocks(false),
+    hasAnyNestedBottleneckBlocks(false)
+{}
+
 ModelDesc::ModelDesc()
   : modelVersion(-1),
     numInputChannels(0),
@@ -2435,7 +2493,9 @@ ModelDesc::ModelDesc()
     numOwnershipChannels(0),
     metaEncoderVersion(0),
     preferPassAliveUnderSuicideRules(false),
-    postProcessParams()
+    preferExcludeTerritoryAdjacentToAtari(false),
+    postProcessParams(),
+    archSummary()
 {}
 
 ModelDesc::ModelDesc(istream& in, const string& sha256_, bool binaryFloats) {
@@ -2445,15 +2505,7 @@ ModelDesc::ModelDesc(istream& in, const string& sha256_, bool binaryFloats) {
   if(in.fail())
     throw StringError("Model failed to parse name or version. Is this a valid model file? You probably specified the wrong file.");
 
-  // The model name is embedded into on-disk cache filenames (e.g. the TensorRT plan cache), so keep
-  // it short and restricted to filesystem-safe characters: at most 96 chars of [A-Za-z0-9_-].
-  if(name.size() > 96)
-    throw StringError("Model name is too long (" + Global::intToString((int)name.size()) + " chars, max 96): " + name);
-  for(char c : name) {
-    bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
-    if(!ok)
-      throw StringError("Model name must contain only alphanumeric characters, underscores, and hyphens: " + name);
-  }
+  checkNameValid(name);
 
   if(modelVersion < 0)
     throw StringError("This neural net has an invalid version, you probably specified the wrong file. Supposed model version: " + Global::intToString(modelVersion));
@@ -2547,9 +2599,24 @@ ModelDesc::ModelDesc(istream& in, const string& sha256_, bool binaryFloats) {
     if(in.fail())
       throw StringError(name + ": model failed to parse preferPassAliveUnderSuicideRules");
 
+    //Whether the model expects territory scoring with no seki tax to exclude points adjacent to atari (rules v3).
+    int preferExcludeTerritoryAdjAtariInt = 0;
+    in >> preferExcludeTerritoryAdjAtariInt;
+    if(preferExcludeTerritoryAdjAtariInt == 0)
+      preferExcludeTerritoryAdjacentToAtari = false;
+    else if(preferExcludeTerritoryAdjAtariInt == 1)
+      preferExcludeTerritoryAdjacentToAtari = true;
+    else
+      throw StringError(name + ": model preferExcludeTerritoryAdjacentToAtari unexpected value: " + Global::intToString(preferExcludeTerritoryAdjAtariInt));
+    if(in.fail())
+      throw StringError(name + ": model failed to parse preferExcludeTerritoryAdjacentToAtari");
+
+    //Spare slots for future model options. Claiming one means updating everything else that has to
+    //carry the option alongside the model: export_model_pytorch.py writes this same slot layout,
+    //and the ONNX metadata block needs a matching required "katago." key in onnxmodelbuilder.cpp
+    //plus a row in docs/ONNX_Model_Files.md. A .onnx model has no header to parse, so an option
+    //left out of that block reads as its default instead of failing the way a spare slot does here.
     int unused = 0;
-    in >> unused;
-    if(unused != 0) throw StringError(name + ": unknown/unsupported model option C: " + Global::intToString(unused));
     in >> unused;
     if(unused != 0) throw StringError(name + ": unknown/unsupported model option D: " + Global::intToString(unused));
     in >> unused;
@@ -2567,6 +2634,7 @@ ModelDesc::ModelDesc(istream& in, const string& sha256_, bool binaryFloats) {
     metaEncoderVersion = 0;
     numInputMetaChannels = 0;
     preferPassAliveUnderSuicideRules = false;
+    preferExcludeTerritoryAdjacentToAtari = false;
   }
 
   trunk = TrunkDesc(in, modelVersion, binaryFloats, metaEncoderVersion);
@@ -2633,7 +2701,9 @@ ModelDesc& ModelDesc::operator=(ModelDesc&& other) {
   numOwnershipChannels = other.numOwnershipChannels;
   metaEncoderVersion = other.metaEncoderVersion;
   preferPassAliveUnderSuicideRules = other.preferPassAliveUnderSuicideRules;
+  preferExcludeTerritoryAdjacentToAtari = other.preferExcludeTerritoryAdjacentToAtari;
   postProcessParams = other.postProcessParams;
+  archSummary = other.archSummary;
   trunk = std::move(other.trunk);
   policyHead = std::move(other.policyHead);
   valueHead = std::move(other.valueHead);
@@ -2660,23 +2730,96 @@ int ModelDesc::maxConvChannels(int convXSize, int convYSize) const {
   return c;
 }
 
+static void iterTransformerBlocksRecursive(
+  const std::vector<std::pair<int, unique_ptr_void>>& blocks,
+  const std::function<void(const TransformerAttentionDesc*)>& fAttention,
+  const std::function<void(const TransformerFFNDesc*)>& fFFN
+) {
+  for(size_t i = 0; i < blocks.size(); i++) {
+    if(blocks[i].first == TRANSFORMER_ATTENTION_BLOCK_KIND)
+      fAttention((const TransformerAttentionDesc*)blocks[i].second.get());
+    else if(blocks[i].first == TRANSFORMER_FFN_BLOCK_KIND)
+      fFFN((const TransformerFFNDesc*)blocks[i].second.get());
+    else if(blocks[i].first == NESTED_BOTTLENECK_BLOCK_KIND)
+      iterTransformerBlocksRecursive(
+        ((const NestedBottleneckResidualBlockDesc*)blocks[i].second.get())->blocks, fAttention, fFFN);
+  }
+}
+
+int ModelDesc::maxChannelsPerPosition(bool fusedProjections) const {
+  int c = trunk.trunkNumChannels;
+  iterConvLayers([&c](const ConvLayerDesc& desc) noexcept {
+    c = std::max(c, std::max(desc.inChannels, desc.outChannels));
+  });
+  iterTransformerBlocksRecursive(
+    trunk.blocks,
+    [&c,fusedProjections](const TransformerAttentionDesc* desc) noexcept {
+      if(fusedProjections)
+        c = std::max(c, desc->qProj.outChannels + desc->kProj.outChannels + desc->vProj.outChannels);
+      c = std::max(c, desc->qProj.outChannels);
+      c = std::max(c, desc->kProj.outChannels);
+      c = std::max(c, desc->vProj.outChannels);
+      c = std::max(c, desc->outProj.inChannels);
+      c = std::max(c, desc->numHeads * std::max(desc->qHeadDim, desc->vHeadDim));
+    },
+    [&c,fusedProjections](const TransformerFFNDesc* desc) noexcept {
+      c = std::max(c, desc->numChannels);
+      c = std::max(c, desc->ffnChannels);
+      if(fusedProjections && desc->useSwiGLU)
+        c = std::max(c, 2 * desc->ffnChannels);
+    }
+  );
+  return c;
+}
+
+int ModelDesc::maxAttentionHeads() const {
+  int h = 0;
+  iterTransformerBlocksRecursive(
+    trunk.blocks,
+    [&h](const TransformerAttentionDesc* desc) noexcept { h = std::max(h, desc->numHeads); },
+    [](const TransformerFFNDesc*) noexcept {}
+  );
+  return h;
+}
+
+void ModelDesc::checkMaxBatchSizeFits(
+  const string& backendName, const string& tensorDescription,
+  int maxBatchSize, int64_t eltsPerBatchRow, int64_t maxElements
+) {
+  if(eltsPerBatchRow <= 0 || (int64_t)maxBatchSize * eltsPerBatchRow <= maxElements)
+    return;
+  const int64_t largestBatchSize = maxElements / eltsPerBatchRow;
+  throw StringError(
+    backendName + " backend: nnMaxBatchSize is " + Global::intToString(maxBatchSize) +
+    ", but at most " + Global::int64ToString(largestBatchSize) + " is supported for this neural net at this board size (" +
+    tensorDescription + " would exceed " + Global::int64ToString(maxElements) + " elements). Lower nnMaxBatchSize.");
+}
+
 double ModelDesc::getTrunkSpatialConvDepth() const {
+  if(archSummary.present)
+    return archSummary.trunkSpatialConvDepth;
   return trunk.getSpatialConvDepth();
 }
 
 int64_t ModelDesc::getNumParameters() const {
+  if(archSummary.present)
+    return archSummary.numParameters;
   return trunk.getNumParameters() + policyHead.getNumParameters() + valueHead.getNumParameters();
+}
+
+bool ModelDesc::hasAnyNestedBottleneckBlocks() const {
+  if(archSummary.present)
+    return archSummary.hasAnyNestedBottleneckBlocks;
+  for(size_t i = 0; i < trunk.blocks.size(); i++) {
+    if(trunk.blocks[i].first == NESTED_BOTTLENECK_BLOCK_KIND)
+      return true;
+  }
+  return false;
 }
 
 string ModelDesc::getShortInfoString() const {
   bool isTransformer = hasAnyTransformerBlocks();
-  bool isNbt = false;
-  for(size_t i = 0; i < trunk.blocks.size(); i++) {
-    if(trunk.blocks[i].first == NESTED_BOTTLENECK_BLOCK_KIND) {
-      isNbt = true;
-      break;
-    }
-  }
+  bool isNbt = hasAnyNestedBottleneckBlocks();
   string kind;
   if(isNbt)
     kind = isTransformer ? "nbt transformer" : "nbt convnet";
@@ -2712,27 +2855,36 @@ bool TrunkDesc::hasAnyTransformerBlocks() const {
   return blocksContainTransformerRecursive(blocks);
 }
 bool ModelDesc::hasAnyTransformerBlocks() const {
+  if(archSummary.present)
+    return archSummary.hasAnyTransformerBlocks;
   return trunk.hasAnyTransformerBlocks();
 }
 
-void ModelDesc::applyScale8ToReduceActivations() {
+bool ModelDesc::canApplyScale8ToReduceActivations() const {
   // Scale8 scales the entire net's activations by 1/8 and compensates with MISH_SCALE8.
   // This is unsafe when:
   // - Non-standard trunk norm (RMSNorm is scale-invariant, so it would undo the 1/8 scaling)
   // - SiLU activation anywhere (no SiLU_SCALE8 variant exists)
   // - Any transformer blocks (their internal RMSNorm would undo the scaling)
   if(trunk.trunkNormKind != TRUNK_NORM_KIND_STANDARD)
-    return;
+    return false;
   if(trunk.trunkTipActivation.activation == ACTIVATION_SILU)
-    return;
+    return false;
   if(blocksContainTransformerRecursive(trunk.blocks))
-    return;
+    return false;
+  return true;
+}
+
+bool ModelDesc::applyScale8ToReduceActivations() {
+  if(!canApplyScale8ToReduceActivations())
+    return false;
 
   trunk.applyScale8ToReduceActivations();
   policyHead.applyScale8ToReduceActivations();
   valueHead.applyScale8ToReduceActivations();
 
   postProcessParams.outputScaleMultiplier *= 8.0f;
+  return true;
 }
 
 void ModelDesc::releaseWeights() {
@@ -2753,6 +2905,10 @@ struct NonCopyingStreamBuf : public std::streambuf
 void ModelDesc::loadFromFileMaybeGZipped(const string& fileName, ModelDesc& descBuf, const string& expectedSha256) {
   try {
     string lower = Global::toLower(fileName);
+    if(Global::isSuffix(lower,".onnx") || Global::isSuffix(lower,".onnx.gz"))
+      throw StringError(
+        "Only the TensorRT and ONNX backends can load .onnx model files, KataGo normally requires a .bin.gz model."
+      );
     //Read model file with no compression if it's directly named .txt or .bin
     if(Global::isSuffix(lower,".txt")) {
       bool binaryFloats = false;

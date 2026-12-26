@@ -79,6 +79,41 @@ void NeuralNet::globalCleanup() {
   // Empty for TensorRT backend
 }
 
+struct LoadedModel {
+  ModelDesc modelDesc;
+  string modelFileName;
+
+  // True if the model came from a .onnx file rather than a .bin.gz. The network is then parsed from
+  // that graph verbatim instead of being emitted from weights.
+  bool isExternalOnnx;
+  OnnxModelBuilder::LoadResult externalOnnx;
+  // Whether the 1/8 activation rescaling is in effect, either because we applied it here or because
+  // the graph was emitted with it. Only used for reporting.
+  bool scale8Applied;
+
+  LoadedModel(const string& fileName, const string& expectedSha256)
+    : modelFileName(fileName), isExternalOnnx(false)
+  {
+    if(OnnxModelBuilder::isOnnxFileName(fileName)) {
+      isExternalOnnx = true;
+      // loadModelFile has no logger; createComputeHandle logs the graph's build settings instead.
+      externalOnnx = OnnxModelBuilder::load(fileName, expectedSha256, modelDesc, NULL);
+      // A loaded graph's weights are already whatever they are, and the postProcessParams read out
+      // of the same file already match them. Re-applying the transform would rescale
+      // outputScaleMultiplier alone, decoding every output 8x too large.
+      scale8Applied = externalOnnx.buildParams.scale8Applied;
+    }
+    else {
+      ModelDesc::loadFromFileMaybeGZipped(fileName, modelDesc, expectedSha256);
+      scale8Applied = modelDesc.applyScale8ToReduceActivations();
+    }
+  }
+
+  LoadedModel() = delete;
+  LoadedModel(const LoadedModel&) = delete;
+  LoadedModel& operator=(const LoadedModel&) = delete;
+};
+
 struct ComputeContext {
   int nnXLen;
   int nnYLen;
@@ -99,7 +134,6 @@ ComputeContext* NeuralNet::createComputeContext(
   const LoadedModel* loadedModel,
   ConfigParser& cfg) {
   (void)gpuIdxs;
-  (void)logger;
 
   ComputeContext* context = new ComputeContext();
   context->nnXLen = nnXLen;
@@ -118,6 +152,17 @@ ComputeContext* NeuralNet::createComputeContext(
   context->transformerNHWC =
     (cfg.contains("trtTransformerNHWC") ? cfg.getBool("trtTransformerNHWC") : true) &&
     NeuralNet::getModelDesc(loadedModel).hasAnyTransformerBlocks();
+  // For a graph loaded from a .onnx file the layout is already baked in, so take the value from the
+  // file. The plan and timing cache keys are derived from it and would otherwise be wrong.
+  if(loadedModel->isExternalOnnx) {
+    bool bakedNHWC = loadedModel->externalOnnx.buildParams.transformerNHWC;
+    if(logger != NULL && cfg.contains("trtTransformerNHWC") && context->transformerNHWC != bakedNHWC)
+      logger->write(
+        "TensorRT backend: WARNING - trtTransformerNHWC = " + Global::boolToString(context->transformerNHWC) +
+        " has no effect on a model loaded from a .onnx file; the trunk layout is baked into the graph "
+        "(transformerNHWC=" + Global::boolToString(bakedNHWC) + ").");
+    context->transformerNHWC = bakedNHWC;
+  }
   // Debugging: if set, the ONNX-emitter path dumps the emitted ONNX model and the built engine's
   // per-layer info (precision/format/tactic, via a detailed-profiling build + IEngineInspector) into
   // this directory. Files are disambiguated by board size, FP16/FP32, and exact/max NN-length so the
@@ -130,19 +175,6 @@ ComputeContext* NeuralNet::createComputeContext(
 void NeuralNet::freeComputeContext(ComputeContext* computeContext) {
   delete computeContext;
 }
-
-struct LoadedModel {
-  ModelDesc modelDesc;
-
-  LoadedModel(const string& fileName, const string& expectedSha256) {
-    ModelDesc::loadFromFileMaybeGZipped(fileName, modelDesc, expectedSha256);
-    modelDesc.applyScale8ToReduceActivations();
-  }
-
-  LoadedModel() = delete;
-  LoadedModel(const LoadedModel&) = delete;
-  LoadedModel& operator=(const LoadedModel&) = delete;
-};
 
 LoadedModel* NeuralNet::loadModelFile(const string& file, const string& expectedSha256) {
   LoadedModel* loadedModel = new LoadedModel(file, expectedSha256);
@@ -346,7 +378,7 @@ struct ModelParser {
 
     inputGlobal =
       network->addInput("InputGlobal", DataType::kFLOAT, {4, {-1, numInputGlobalChannels, 1, 1}});
-    inputSpatial->setAllowedFormats(1U << static_cast<int>(TensorFormat::kLINEAR));
+    inputGlobal->setAllowedFormats(1U << static_cast<int>(TensorFormat::kLINEAR));
     profile->setDimensions("InputGlobal", OptProfileSelector::kMIN, Dims4(1, numInputGlobalChannels, 1, 1));
     profile->setDimensions(
       "InputGlobal", OptProfileSelector::kOPT, Dims4(model->maxBatchSize, numInputGlobalChannels, 1, 1));
@@ -356,7 +388,7 @@ struct ModelParser {
     if(numInputMetaChannels > 0) {
       inputMeta =
         network->addInput("InputMeta", DataType::kFLOAT, {4, {-1, numInputMetaChannels, 1, 1}});
-      inputSpatial->setAllowedFormats(1U << static_cast<int>(TensorFormat::kLINEAR));
+      inputMeta->setAllowedFormats(1U << static_cast<int>(TensorFormat::kLINEAR));
       profile->setDimensions("InputMeta", OptProfileSelector::kMIN, Dims4(1, numInputMetaChannels, 1, 1));
       profile->setDimensions(
         "InputMeta", OptProfileSelector::kOPT, Dims4(model->maxBatchSize, numInputMetaChannels, 1, 1));
@@ -1242,15 +1274,39 @@ struct ComputeHandle {
     unique_ptr<TRTModel> model;
     // These must outlive buildSerializedNetwork below: nvonnxparser::parse() does not necessarily
     // deep-copy initializer weights, so the parsed INetworkDefinition may reference data inside
-    // onnxBytes (and the parser object) until the engine is actually built. Keeping them at this
-    // scope avoids a use-after-free that manifests as all-NaN engine outputs.
-    string onnxBytes;
+    // the ONNX bytes (and the parser object) until the engine is actually built. Keeping them at
+    // this scope avoids a use-after-free that manifests as all-NaN engine outputs. (For a model
+    // loaded from a .onnx file the bytes live in the LoadedModel, which outlives this entirely.)
+    string emittedOnnxBytes;
+    const string* onnxBytesPtr = NULL;
     unique_ptr<nvonnxparser::IParser> onnxParser;
     if(useOnnxEmit) {
-      logger->write("TensorRT backend: building network via ONNX emitter");
       const ModelDesc& desc = loadedModel->modelDesc;
-      OnnxModelBuilder::Result onnxResult = OnnxModelBuilder::build(desc, ctx->nnXLen, ctx->nnYLen, requireExactNNLen, ctx->transformerNHWC, logger);
-      onnxBytes = std::move(onnxResult.serializedModel);
+      vector<string> trunkTipAndHeadNodeNames;
+      vector<string> rmsNormNodeNames;
+      if(loadedModel->isExternalOnnx) {
+        OnnxModelBuilder::checkRuntimeParams(
+          loadedModel->externalOnnx, loadedModel->modelFileName, ctx->nnXLen, ctx->nnYLen, requireExactNNLen);
+        logger->write("TensorRT backend: building network from the ONNX graph in " + loadedModel->modelFileName);
+        onnxBytesPtr = &loadedModel->externalOnnx.serializedModel;
+        trunkTipAndHeadNodeNames = loadedModel->externalOnnx.trunkTipAndHeadNodeNames;
+        rmsNormNodeNames = loadedModel->externalOnnx.rmsNormNodeNames;
+      }
+      else {
+        logger->write("TensorRT backend: building network via ONNX emitter");
+        OnnxModelBuilder::BuildParams buildParams;
+        buildParams.nnXLen = ctx->nnXLen;
+        buildParams.nnYLen = ctx->nnYLen;
+        buildParams.requireExactNNLen = requireExactNNLen;
+        buildParams.transformerNHWC = ctx->transformerNHWC;
+        buildParams.scale8Applied = loadedModel->scale8Applied;
+        OnnxModelBuilder::Result onnxResult = OnnxModelBuilder::build(desc, buildParams, logger);
+        emittedOnnxBytes = std::move(onnxResult.serializedModel);
+        onnxBytesPtr = &emittedOnnxBytes;
+        trunkTipAndHeadNodeNames = std::move(onnxResult.trunkTipAndHeadNodeNames);
+        rmsNormNodeNames = std::move(onnxResult.rmsNormNodeNames);
+      }
+      const string& onnxBytes = *onnxBytesPtr;
 
       if(dumpDebugPlan) {
         string onnxPath = dumpDebugBasePath + ".onnx";
@@ -1287,8 +1343,8 @@ struct ComputeHandle {
       // on TensorRT declining to fuse a numerically-equivalent FP16 path back in. This matches the
       // FP32-forcing the hand-built ModelParser path already does for its heads/gpool.
       std::set<string> fp32Names;
-      fp32Names.insert(onnxResult.trunkTipAndHeadNodeNames.begin(), onnxResult.trunkTipAndHeadNodeNames.end());
-      fp32Names.insert(onnxResult.rmsNormNodeNames.begin(), onnxResult.rmsNormNodeNames.end());
+      fp32Names.insert(trunkTipAndHeadNodeNames.begin(), trunkTipAndHeadNodeNames.end());
+      fp32Names.insert(rmsNormNodeNames.begin(), rmsNormNodeNames.end());
       int pinned = 0;
       for(int i = 0; i < network->getNbLayers(); i++) {
         ILayer* layer = network->getLayer(i);
@@ -1302,6 +1358,25 @@ struct ComputeHandle {
       }
       forceObeyPrecision = true;
       logger->write(Global::strprintf("TensorRT backend: pinned %d layers to FP32 (rmsnorm + heads)", pinned));
+      // Matching nothing means the network's layer names bear no relation to the list, which for a
+      // loaded .onnx means the graph was rewritten after the list was written. Under FP16 that
+      // silently drops the protection against overflow in the RMSNorm sum-of-squares and yields
+      // plausible-looking but wrong evaluations, so refuse rather than run.
+      if(usingFP16 && pinned == 0 && !fp32Names.empty())
+        throw StringError(
+          "TensorRT backend: none of the " + Global::uint64ToString(fp32Names.size()) +
+          " layers that must run in FP32 could be matched in the network built from " +
+          loadedModel->modelFileName +
+          (loadedModel->isExternalOnnx
+           ? ". The graph's node names disagree with its own metadata, so it was probably rewritten "
+             "after the metadata was written. Re-dump the model, or run with useFP16 = false."
+           : ". This is a bug; running with useFP16 = false avoids it."));
+      if(usingFP16 && fp32Names.empty())
+        logger->write(
+          "TensorRT backend: WARNING - " + loadedModel->modelFileName +
+          " declares no layers to keep in FP32 (katago.fp32Nodes.* metadata), and this engine is "
+          "FP16. Reductions such as RMSNorm sums-of-squares can overflow in FP16 at larger board "
+          "sizes. Use useFP16 = false if results look wrong.");
 
       // Set optimization profile dims for each input the parser created.
       auto setProfile = [&](const char* name, Dims4 minDims, Dims4 optMaxDims) {
@@ -1336,6 +1411,12 @@ struct ComputeHandle {
       SHA2::get256(tuneDesc.c_str(), model->tuneHash);
     }
     else {
+      if(loadedModel->isExternalOnnx)
+        throw StringError(
+          "TensorRT backend: trtDisableOnnx = true cannot be used with the .onnx model file " +
+          loadedModel->modelFileName +
+          ". That option builds the network from a .bin.gz model's weights instead of from an ONNX "
+          "graph; load the .bin.gz model, or drop trtDisableOnnx.");
       auto modelParser = make_unique<ModelParser>();
       model = modelParser->build(
         move(network), profile, loadedModel, ctx->nnXLen, ctx->nnYLen, maxBatchSize, requireExactNNLen);
@@ -1398,12 +1479,17 @@ struct ComputeHandle {
         ctx->useOnnx ? "onnx" : "prsr",
         (ctx->useOnnx && ctx->transformerNHWC) ? "nh" : "");
       const char* lenStr = requireExactNNLen ? "ex" : "mx";
+      // A .onnx model file shares its net name with the .bin.gz it was dumped from, so fold the file
+      // hash into the filename so the two don't overwrite each other's cached plans.
+      string netName = loadedModel->modelDesc.name;
+      if(loadedModel->isExternalOnnx)
+        netName += "-onnxfile-" + loadedModel->modelDesc.sha256.substr(0, 8);
       auto planCacheFile = Global::strprintf(
         "%s/trt-%d_gpu-%s_net-%s_s%d_%s_%s%dx%d_b%d_fp%d",
         cacheDir.c_str(),
         getInferLibVersion(),
         deviceIdent,
-        loadedModel->modelDesc.name.c_str(),
+        netName.c_str(),
         ModelParser::tuneSalt,
         buildModeStr.c_str(),
         lenStr,
@@ -1508,21 +1594,25 @@ struct ComputeHandle {
         config->setTimingCache(*timingCache, false);
       }
 
-      unique_ptr<IHostMemory> planBuffer;
-      if(invalidTimingCache || !timingCacheBlob.size()) {
-        planBuffer.reset(builder->buildSerializedNetwork(*model->network, *config));
-        if(!planBuffer) {
-          throw StringError("TensorRT backend: failed to create plan");
-        }
-        auto serializedTimingCache = unique_ptr<IHostMemory>(config->getTimingCache()->serialize());
+      unique_ptr<IHostMemory> planBuffer(builder->buildSerializedNetwork(*model->network, *config));
+      if(!planBuffer) {
+        throw StringError("TensorRT backend: failed to create plan");
+      }
+      // Write the cache back after every build, which rewrites it on every startup. On the default ONNX
+      // path nets of the same model version share a cache file, and a corrupt file loads as an empty
+      // cache, so writing only new files would leave those builds timing every tactic again on each
+      // startup. Comparing with the loaded bytes to skip unchanged writes does not work: TensorRT 10.9
+      // serializes the same entries in a different order each time, so the bytes almost always differ.
+      // The cache only speeds up later builds, so a failed write (e.g. a read-only cache directory) is
+      // logged rather than fatal.
+      auto serializedTimingCache = unique_ptr<IHostMemory>(config->getTimingCache()->serialize());
+      try {
         writeFileAtomically(
-          timingCacheFile, static_cast<char*>(serializedTimingCache->data()), serializedTimingCache->size());
-        logger->write("Saved new timing cache to " + timingCacheFile);
-      } else {
-        planBuffer.reset(builder->buildSerializedNetwork(*model->network, *config));
-        if(!planBuffer) {
-          throw StringError("TensorRT backend: failed to create plan");
-        }
+          timingCacheFile, static_cast<const char*>(serializedTimingCache->data()), serializedTimingCache->size());
+        logger->write("Saved timing cache to " + timingCacheFile);
+      }
+      catch(const std::exception& e) {
+        logger->write(string("Warning: could not save timing cache to ") + timingCacheFile + ": " + e.what());
       }
       plan.insert(
         plan.end(),
@@ -1580,10 +1670,12 @@ struct ComputeHandle {
       size_t bytes = accumulate(dims.d + 1, dims.d + dims.nbDims, maxBatchSize * sizeof(float), multiplies<size_t>());
       CUDA_ERR("ComputeHandle", cudaMalloc(&buffer, bytes));
       buffers.emplace(make_pair(name, buffer));
-      exec->setTensorAddress(name, buffer);
+      if(!exec->setTensorAddress(name, buffer))
+        throw StringError(string("TensorRT backend: failed to set the address of tensor ") + name);
     }
 
-    exec->setOptimizationProfileAsync(0, cudaStreamPerThread);
+    if(!exec->setOptimizationProfileAsync(0, cudaStreamPerThread))
+      throw StringError("TensorRT backend: failed to set the optimization profile");
     cudaStreamSynchronize(cudaStreamPerThread);
     trtErrorRecorder.clear();
   }
@@ -1730,6 +1822,19 @@ ComputeHandle* NeuralNet::createComputeHandle(
     throw StringError("TensorRT backend: inputsUseNHWC = false required, other configurations not supported");
   }
 
+  // TensorRT builds the engine for nnMaxBatchSize, and its kernels index many tensors with 32-bit ints.
+  // In FP32 engines TensorRT also materializes the attention scores, but it computed those correctly
+  // past 2^31 elements (TensorRT 10.9), so only the activation tensors are bounded. A model loaded from
+  // an .onnx file has no layer descriptions here, so this check passes trivially for it.
+  {
+    const ModelDesc& desc = loadedModel->modelDesc;
+    const int64_t numPositions = (int64_t)context->nnXLen * context->nnYLen;
+    const int maxChannels = desc.maxChannelsPerPosition();
+    ModelDesc::checkMaxBatchSizeFits(
+      "TensorRT", "its widest activation tensor, with " + Global::intToString(maxChannels) + " values per board position,",
+      maxBatchSize, numPositions * maxChannels, TensorLimits::MAX_ELEMENTS_INT32_INDEXED);
+  }
+
   // Use whatever CUDA believes GPU 0 to be.
   if(gpuIdxForThisThread == -1)
     gpuIdxForThisThread = 0;
@@ -1777,6 +1882,11 @@ bool NeuralNet::setIsWarmup(const ComputeHandle* gpuHandle, bool isWarmup) {
   return false;
 }
 
+NeuralNet::WarmupConfig NeuralNet::getWarmupConfig(const ComputeHandle* gpuHandle) {
+  (void)gpuHandle;
+  return WarmupConfig();
+}
+
 void NeuralNet::printDevices() {
   int numDevices = 0;
   CUDA_ERR("printDevices", cudaGetDeviceCount(&numDevices));
@@ -1785,6 +1895,25 @@ void NeuralNet::printDevices() {
     CUDA_ERR("printDevices", cudaGetDeviceProperties(&prop, i));
     cout << "Found GPU device " << i << ": " << prop.name << endl;
   }
+}
+
+std::string NeuralNet::getRuntimeBackendDetail(ConfigParser& cfg) {
+  (void)cfg;
+  return std::string();
+}
+
+NeuralNet::BatchPolicy NeuralNet::getBatchPolicy(ConfigParser& cfg) {
+  (void)cfg;
+  return NeuralNet::BatchPolicy::Dynamic;
+}
+
+int NeuralNet::getNumEffectiveDevices(ConfigParser& cfg, const std::vector<int>& gpuIdxByServerThread) {
+  (void)cfg;
+  // -1 (no device configured) selects device 0 in createComputeHandle.
+  std::set<int> distinctDevices;
+  for(int gpuIdx : gpuIdxByServerThread)
+    distinctDevices.insert(gpuIdx == -1 ? 0 : gpuIdx);
+  return std::max(1, (int)distinctDevices.size());
 }
 
 struct InputBuffers {
@@ -1929,7 +2058,6 @@ void NeuralNet::getOutput(
     const float* rowSpatial = inputBufs[nIdx]->rowSpatialBuf.data();
     const float* rowMeta = inputBufs[nIdx]->rowMetaBuf.data();
     const bool hasRowMeta = inputBufs[nIdx]->hasRowMeta;
-    copy(rowGlobal, rowGlobal + numGlobalFeatures, rowGlobalInput);
     std::copy(rowGlobal,rowGlobal+numGlobalFeatures,rowGlobalInput);
     if(numMetaFeatures > 0) {
       testAssert(rowMeta != NULL);
@@ -2005,16 +2133,23 @@ void NeuralNet::getOutput(
   auto spatialInputDims = gpuHandle->getBufferDynamicShape("InputSpatial", batchSize);
   auto globalInputDims = gpuHandle->getBufferDynamicShape("InputGlobal", batchSize);
 
-  gpuHandle->exec->setInputShape("InputMask", maskInputDims);
-  gpuHandle->exec->setInputShape("InputSpatial", spatialInputDims);
-  gpuHandle->exec->setInputShape("InputGlobal", globalInputDims);
+  // TensorRT reports a failure here only through the return value (and a log message that is not
+  // necessarily fatal), so a failed enqueue would otherwise return the previous batch's outputs.
+  auto setInputShape = [&](const char* name, const auto& dims) {
+    if(!gpuHandle->exec->setInputShape(name, dims))
+      throw StringError(string("TensorRT backend: failed to set the input shape of ") + name);
+  };
+  setInputShape("InputMask", maskInputDims);
+  setInputShape("InputSpatial", spatialInputDims);
+  setInputShape("InputGlobal", globalInputDims);
 
   if(numMetaFeatures > 0) {
     auto metaInputDims = gpuHandle->getBufferDynamicShape("InputMeta", batchSize);
-    gpuHandle->exec->setInputShape("InputMeta", metaInputDims);
+    setInputShape("InputMeta", metaInputDims);
   }
 
-  gpuHandle->exec->enqueueV3(cudaStreamPerThread);
+  if(!gpuHandle->exec->enqueueV3(cudaStreamPerThread))
+    throw StringError("TensorRT backend: failed to enqueue the forward pass");
 
   CUDA_ERR(
     "getOutput",

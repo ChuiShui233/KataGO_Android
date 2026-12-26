@@ -1,0 +1,12 @@
+<resources>
+    <string name="review_title">对局分析</string>
+    <string name="review_history">胜率曲线</string>
+    <string name="review_variation">变化图</string>
+    <string name="review_current">当前局面</string>
+    <string name="review_start">开局</string>
+    <string name="review_black_rate">黑棋胜率</string>
+    <string name="review_no_rates">暂无胜率记录。</string>
+    <string name="review_no_pv">引擎尚未提供当前局面的变化图。</string>
+    <string name="review_pv_hint">编号表示引擎从当前局面推演的后续着法。退至第 0 手可查看原局面。</string>
+    <string name="review_chart_hint">点击或拖动曲线回看任意一手。空缺处没有分析数据。</string>
+</resources>

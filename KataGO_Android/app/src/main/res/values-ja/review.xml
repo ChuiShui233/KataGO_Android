@@ -1,0 +1,12 @@
+<resources>
+    <string name="review_title">対局分析</string>
+    <string name="review_history">勝率グラフ</string>
+    <string name="review_variation">変化図</string>
+    <string name="review_current">現在の局面</string>
+    <string name="review_start">対局開始</string>
+    <string name="review_black_rate">黒の勝率</string>
+    <string name="review_no_rates">勝率の記録はまだありません。</string>
+    <string name="review_no_pv">現在の局面に対するエンジンの読み筋はまだありません。</string>
+    <string name="review_pv_hint">番号は現在の局面からのエンジンの読み筋です。0 手目に戻すと元の局面が表示されます。</string>
+    <string name="review_chart_hint">グラフをタップまたはドラッグして局面を確認できます。空白部分は未分析です。</string>
+</resources>

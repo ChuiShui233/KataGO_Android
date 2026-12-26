@@ -1,0 +1,8 @@
+<resources>
+    <string name="ai_assistant_enabled">KI-Assistent aktivieren</string>
+    <string name="ai_assistant_enabled_hint">Beim Deaktivieren bleiben die Einstellungen erhalten. Die KataGo-Analyse ist davon nicht betroffen.</string>
+    <string name="show_startup_logs">Startprotokoll anzeigen</string>
+    <string name="show_startup_logs_hint">Diagnosemeldungen beim Start der Engine anzeigen.</string>
+    <string name="gpu_crash_reset">GPU-Sperre nach Absturz aufheben</string>
+    <string name="gpu_crash_reset_message">Die GPU kann wieder verwendet werden. Ihre Nutzung wird nicht erzwungen. Besteht das Problem weiterhin, kann die Engine erneut abstürzen.</string>
+</resources>

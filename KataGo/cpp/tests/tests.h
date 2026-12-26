@@ -31,6 +31,7 @@ namespace Tests {
 
   //testpassalivesuicide.cpp
   void runPassAliveSuicideModeTests();
+  void runExcludeTerritoryAtariModeTests();
 
   //testscore.cpp
   void runScoreTests();
@@ -41,6 +42,7 @@ namespace Tests {
 
   //testnninputs.cpp
   void runNNInputsV3V4Tests();
+  void runExcludeTerritoryAtariNNInputsTests();
 
   //testsymmetries.cpp
   void runBasicSymmetryTests();
@@ -68,8 +70,10 @@ namespace Tests {
   void runTimeControlsTests();
 
   //testtrainingwrite.cpp
+  void runTrainingDataVersionTests();
   void runTrainingWriteTests();
   void runPassAliveSuicideGameTests();
+  void runStartPosRulesTests();
   void runSelfplayInitTestsWithNN(const std::string& modelFile);
   void runSekiTrainWriteTests(const std::string& modelFile);
   void runMoreSelfplayTestsWithNN(const std::string& modelFile);
@@ -79,8 +83,12 @@ namespace Tests {
   void runNNLayerTests();
   void runNNSymmetryTests();
 
+  //testonnxmodelfile.cpp
+  void runOnnxModelFileTests(const std::string& scratchDir, const std::string& modelFile);
+
   //testownership.cpp
   void runOwnershipTests(const std::string& configFile, const std::string& modelFile);
+  void runNearEndByOwnershipTests();
 
   //testnnevalcanary.cpp
   void runCanaryTests(NNEvaluator* nnEval, int symmetry, bool print);
@@ -98,9 +106,41 @@ namespace Tests {
     bool& fp32BatchSuccessBuf,
     //Values on disk to compare correctness. We consider the pure-cpu float32 Eigen implementation of the neural network
     //to be the source of truth, since it is more likely to be stable and doesn't depend special hardware or drivers like
-    //GPUs or other accelerators.
-    //When running with Eigen backend, will overwrite this file with Eigen's results.
-    const std::string& referenceFileName
+    //GPUs or other accelerators. When loading, the file may be gzipped if its name ends in ".gz".
+    const std::string& referenceFileName,
+    //If true, write the unbatched fp32 results to referenceFileName instead of loading it.
+    bool saveReference,
+    //If nonempty, test on the positions in this file instead of boardSizeDataset's built-in games. One
+    //Sgf::PositionSample json per line, whose "rules" field (including komi) is used as-is. Positions on boards larger
+    //than the neural net size are skipped.
+    const std::string& positionsFileName,
+    //Multiplies the error limits for fp32 vs the reference, e.g. a small value for a tight check of a backend against
+    //reference values from an earlier version of the same backend.
+    double fp32ToleranceFactor,
+    //Multiplies the error limits for the current config vs the reference, checked when the current config uses fp16.
+    double fp16ToleranceFactor
+  );
+
+  //testbackendreference.cpp
+  //Absolute-output check against compiled-in reference data blended across a sampling of nets
+  //from the training run (see backendreferencedata.cpp). Only nets from that run are expected
+  //to pass. Returns true regardless for models too small for the thresholds to be meaningful.
+  bool runBackendReferenceTest(
+    NNEvaluator* nnEval,
+    Logger& logger,
+    bool verbose,
+    //Defaults for positions whose reference data does not specify its own policyOptimism/pda.
+    //The temperature applies to all positions.
+    double policyOptimismForTest,
+    double pdaForTest,
+    double nnPolicyTemperatureForTest,
+    //Scales all limits in the lenient direction as it grows. 1.0 for normal checking. Composed
+    //with the automatic model-size-based lenience.
+    double lenienceFactor,
+    //If nonempty, load reference data from this file instead of the compiled-in data.
+    const std::string& referenceDataFileOverride,
+    //If nonempty, dump this net's outputs on the reference positions, for calibration.
+    const std::string& dumpCandidateFileName
   );
 
   //testconfig.cpp
@@ -112,6 +152,7 @@ namespace Tests {
   //testmisc.cpp
   void runCollectFilesTests();
   void runLoadModelTests();
+  void runNNCacheTableTests();
 
   //testbook.cpp
   void runBookTests();
@@ -130,6 +171,9 @@ namespace TestCommon {
   std::vector<std::string> getMultiGameSize19Data();
   std::vector<std::string> getMultiGameSize10x14Data();
   std::vector<std::string> getMultiGameRectangleData();
+
+  //backendreferencedata.cpp (machine-generated, see that file for the JSON schema)
+  std::vector<std::string> getBackendReferenceJsonData();
 
   void overrideForBackends(bool& inputsNHWC, bool& useNHWC);
 }

@@ -1,0 +1,21 @@
+<resources>
+    <string name="search_status_inline">%1$s · %2$d candidates · %3$s visits</string>
+    <string name="undo_confirm_title">Undo moves?</string>
+    <string name="undo_confirm_message">Undo the latest pair of moves and clear their analysis?</string>
+    <string name="undo_confirm_dont_ask">Don\'t ask again this game</string>
+    <string name="pass_confirm_title">Pass?</string>
+    <string name="pass_confirm_message">Passing gives the turn to your opponent. Two consecutive passes end the game.</string>
+    <string name="auto_save_label">Auto-save</string>
+    <string name="auto_save_hint">Automatically save recovery points during a game. Manual saves are kept separately.</string>
+    <string name="auto_save_interval_label">Auto-save interval</string>
+    <string name="auto_save_interval_hint">Save a recovery point every N moves (1–20). 1 saves after every move.</string>
+    <plurals name="auto_save_interval_value">
+        <item quantity="one">Every %1$d move</item>
+        <item quantity="other">Every %1$d moves</item>
+    </plurals>
+    <string name="manual_saves_count">Manual saves (%1$d)</string>
+    <string name="auto_saves_count">Auto-saves (%1$d)</string>
+    <string name="no_auto_saves">No auto-saves yet</string>
+    <string name="board_animations_label">Board animations</string>
+    <string name="board_animations_hint">Animate stone placements and search hints. When off, stones appear instantly and your move is sent to the engine right away.</string>
+</resources>

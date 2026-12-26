@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +55,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import io.github.composefluent.FluentTheme
 import io.github.composefluent.ProvideTextStyle
 import io.github.composefluent.component.AccentButton
+import io.github.composefluent.component.Button
 import io.github.composefluent.component.ComboBox
 import io.github.composefluent.component.FluentDialog
 import io.github.composefluent.component.Icon
@@ -79,12 +83,16 @@ import io.github.composefluent.icons.filled.Document
 import io.github.composefluent.icons.filled.Flag
 import io.github.composefluent.icons.filled.Flash
 import io.github.composefluent.icons.filled.Home
+import io.github.composefluent.icons.filled.Info
 import io.github.composefluent.icons.filled.Person
+import io.github.composefluent.icons.filled.Play
 import io.github.composefluent.icons.filled.Search
+import io.github.composefluent.icons.filled.Save
 import io.github.composefluent.icons.filled.Settings
 import io.github.composefluent.icons.filled.Search
 import io.github.composefluent.icons.filled.Settings
 import io.github.composefluent.surface.Card
+import com.chuishui.katago.save.AutoSavePolicy
 import kotlin.math.roundToInt
 
 @Composable
@@ -94,6 +102,9 @@ fun SettingsScreen(
     forceGpu: Boolean,
     onForceGpuChange: (Boolean) -> Unit,
     gpuDisabled: Boolean,
+    onResetGpuCrash: () -> Unit,
+    showStartupLogs: Boolean,
+    onShowStartupLogsChange: (Boolean) -> Unit,
     clvkInstalled: Boolean,
     isBuiltinClvk: Boolean = false,
     maxVisits: Int,
@@ -106,10 +117,20 @@ fun SettingsScreen(
     onAnalysisPVLenChange: (Int) -> Unit,
     nnMaxBatchSize: Int,
     onNnMaxBatchSizeChange: (Int) -> Unit,
+    visitCapContempt: Int,
+    onVisitCapContemptChange: (Int) -> Unit,
     allowResignation: Boolean,
     onAllowResignationChange: (Boolean) -> Unit,
     ponderingEnabled: Boolean,
     onPonderingEnabledChange: (Boolean) -> Unit,
+    stoneSoundEnabled: Boolean,
+    onStoneSoundEnabledChange: (Boolean) -> Unit,
+    animationsEnabled: Boolean,
+    onAnimationsEnabledChange: (Boolean) -> Unit,
+    autoSaveEnabled: Boolean,
+    onAutoSaveEnabledChange: (Boolean) -> Unit,
+    autoSaveInterval: Int,
+    onAutoSaveIntervalChange: (Int) -> Unit,
     autoCopyTuneFiles: Boolean,
     onAutoCopyTuneFilesChange: (Boolean) -> Unit,
     themePreference: Int,
@@ -125,10 +146,13 @@ fun SettingsScreen(
     onRestoreDefaults: () -> Unit,
     onExportConfig: (Context, Uri) -> Unit,
     onImportConfig: (Context, Uri) -> Unit,
+    aiAssistantEnabled: Boolean,
+    onAiAssistantEnabledChange: (Boolean) -> Unit,
     aiSettings: AiSettingsUiState,
     onAiGlobalChange: (com.chuishui.katago.ai.config.AiGlobalSettings) -> Unit,
     aiConfigOf: (String) -> com.chuishui.katago.ai.config.AiProviderConfig,
     onAiSaveProvider: (com.chuishui.katago.ai.config.AiProviderConfig) -> Unit,
+    onAiDeleteProvider: (String) -> Unit,
     onAiTestProvider: (String) -> Unit,
     onAiTestDraft: (com.chuishui.katago.ai.config.AiProviderConfig) -> Unit,
     personalization: com.chuishui.katago.config.PersonalizationSettings,
@@ -179,6 +203,9 @@ fun SettingsScreen(
                         forceGpu = forceGpu,
                         onForceGpuChange = onForceGpuChange,
                         gpuDisabled = gpuDisabled,
+                        onResetGpuCrash = onResetGpuCrash,
+                        showStartupLogs = showStartupLogs,
+                        onShowStartupLogsChange = onShowStartupLogsChange,
                         clvkInstalled = clvkInstalled,
                         autoCopyTuneFiles = autoCopyTuneFiles,
                         onAutoCopyTuneFilesChange = onAutoCopyTuneFilesChange,
@@ -191,10 +218,16 @@ fun SettingsScreen(
                     onBack = { selectedCategory = -1 },
                 ) {
                     AiSettingsContent(
+                        aiAssistantEnabled = aiAssistantEnabled,
+                        onAiAssistantEnabledChange = {
+                            onAiAssistantEnabledChange(it)
+                            saveBool("ai_assistant_enabled", it)
+                        },
                         aiSettings = aiSettings,
                         onAiGlobalChange = onAiGlobalChange,
                         aiConfigOf = aiConfigOf,
                         onAiSaveProvider = onAiSaveProvider,
+                        onAiDeleteProvider = onAiDeleteProvider,
                         onAiTestProvider = onAiTestProvider,
                         onAiTestDraft = onAiTestDraft,
                     )
@@ -215,6 +248,8 @@ fun SettingsScreen(
                         onAnalysisPVLenChange = onAnalysisPVLenChange,
                         nnMaxBatchSize = nnMaxBatchSize,
                         onNnMaxBatchSizeChange = onNnMaxBatchSizeChange,
+                        visitCapContempt = visitCapContempt,
+                        onVisitCapContemptChange = onVisitCapContemptChange,
                         settingsRefreshTick = settingsRefreshTick,
                         onSettingsRefreshTickChange = onSettingsRefreshTickChange,
                         saveInt = ::saveInt,
@@ -230,9 +265,18 @@ fun SettingsScreen(
                         onAllowResignationChange = onAllowResignationChange,
                         ponderingEnabled = ponderingEnabled,
                         onPonderingEnabledChange = onPonderingEnabledChange,
+                        stoneSoundEnabled = stoneSoundEnabled,
+                        onStoneSoundEnabledChange = onStoneSoundEnabledChange,
+                        animationsEnabled = animationsEnabled,
+                        onAnimationsEnabledChange = onAnimationsEnabledChange,
+                        autoSaveEnabled = autoSaveEnabled,
+                        onAutoSaveEnabledChange = onAutoSaveEnabledChange,
+                        autoSaveInterval = autoSaveInterval,
+                        onAutoSaveIntervalChange = onAutoSaveIntervalChange,
                         showAiPlan = aiSettings.global.showAiPlan,
                         onShowAiPlanChange = { onAiGlobalChange(aiSettings.global.copy(showAiPlan = it)) },
                         saveBool = ::saveBool,
+                        saveInt = ::saveInt,
                     )
                 }
                 4 -> SettingsSubPage(
@@ -352,7 +396,7 @@ private enum class SettingCategory(
     UI(R.string.settings_cat_ui, R.string.settings_cat_ui_hint, { Icon(Icons.Filled.Settings, null) }),
     BACKUP(R.string.settings_cat_backup, R.string.settings_cat_backup_hint, { Icon(Icons.Filled.Copy, null) }),
     OPENCL(R.string.settings_cat_opencl, R.string.settings_cat_opencl_hint, { Icon(Icons.Filled.Flash, null) }),
-    ABOUT(R.string.settings_cat_about, R.string.settings_cat_about_hint, { Icon(Icons.Filled.Document, null) }),
+    ABOUT(R.string.settings_cat_about, R.string.settings_cat_about_hint, { Icon(Icons.Filled.Info, null) }),
 }
 
 @Composable
@@ -442,7 +486,12 @@ private fun SettingsSubPage(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onBack() }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onBack,
+                )
                 .padding(vertical = 4.dp),
         ) {
             Icon(
@@ -465,6 +514,9 @@ private fun EngineSettingsContent(
     forceGpu: Boolean,
     onForceGpuChange: (Boolean) -> Unit,
     gpuDisabled: Boolean,
+    onResetGpuCrash: () -> Unit,
+    showStartupLogs: Boolean,
+    onShowStartupLogsChange: (Boolean) -> Unit,
     clvkInstalled: Boolean,
     autoCopyTuneFiles: Boolean,
     onAutoCopyTuneFilesChange: (Boolean) -> Unit,
@@ -503,6 +555,29 @@ private fun EngineSettingsContent(
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.error,
         )
+        Spacer(Modifier.height(4.dp))
+    }
+    if (gpuDisabled) {
+        var confirmReset by remember { mutableStateOf(false) }
+        SubtleButton(onClick = { confirmReset = true }) {
+            Text(stringResource(R.string.gpu_crash_reset))
+        }
+        if (confirmReset) {
+            FluentModalDialog(
+                onDismiss = { confirmReset = false },
+                title = stringResource(R.string.gpu_crash_reset),
+            ) {
+                Text(stringResource(R.string.gpu_crash_reset_message))
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    SubtleButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) }
+                    AccentButton(onClick = {
+                        confirmReset = false
+                        onResetGpuCrash()
+                    }) { Text(stringResource(R.string.confirm)) }
+                }
+            }
+        }
         Spacer(Modifier.height(4.dp))
     }
     if (enginePreference != 1) {
@@ -563,22 +638,46 @@ private fun EngineSettingsContent(
             }
         },
     )
+    Spacer(Modifier.height(16.dp))
+    SettingsToggle(
+        title = stringResource(R.string.show_startup_logs),
+        hint = stringResource(R.string.show_startup_logs_hint),
+        icon = { Icon(Icons.Filled.Document, null) },
+        checked = showStartupLogs,
+        onChange = {
+            onShowStartupLogsChange(it)
+            saveBool("show_startup_logs", it)
+        },
+    )
 }
 
 @Composable
 private fun AiSettingsContent(
+    aiAssistantEnabled: Boolean,
+    onAiAssistantEnabledChange: (Boolean) -> Unit,
     aiSettings: AiSettingsUiState,
     onAiGlobalChange: (com.chuishui.katago.ai.config.AiGlobalSettings) -> Unit,
     aiConfigOf: (String) -> com.chuishui.katago.ai.config.AiProviderConfig,
     onAiSaveProvider: (com.chuishui.katago.ai.config.AiProviderConfig) -> Unit,
+    onAiDeleteProvider: (String) -> Unit,
     onAiTestProvider: (String) -> Unit,
     onAiTestDraft: (com.chuishui.katago.ai.config.AiProviderConfig) -> Unit,
 ) {
+    SettingsToggle(
+        title = stringResource(R.string.ai_assistant_enabled),
+        hint = stringResource(R.string.ai_assistant_enabled_hint),
+        icon = { Icon(Icons.Filled.Search, null) },
+        checked = aiAssistantEnabled,
+        onChange = onAiAssistantEnabledChange,
+    )
+    if (!aiAssistantEnabled) return
+    Spacer(Modifier.height(16.dp))
     AiSettingsSection(
         state = aiSettings,
         onGlobalChange = onAiGlobalChange,
         configOf = aiConfigOf,
         onSaveProvider = onAiSaveProvider,
+        onDeleteProvider = onAiDeleteProvider,
         onTestProvider = onAiTestProvider,
         onTestDraft = onAiTestDraft,
     )
@@ -597,6 +696,8 @@ private fun AnalysisSettingsContent(
     onAnalysisPVLenChange: (Int) -> Unit,
     nnMaxBatchSize: Int,
     onNnMaxBatchSizeChange: (Int) -> Unit,
+    visitCapContempt: Int,
+    onVisitCapContemptChange: (Int) -> Unit,
     settingsRefreshTick: Int,
     onSettingsRefreshTickChange: () -> Unit,
     saveInt: (String, Int) -> Unit,
@@ -612,6 +713,7 @@ private fun AnalysisSettingsContent(
     val threadsInput = rememberSaveable { mutableStateOf("") }
     val pvLenInput = rememberSaveable { mutableStateOf("") }
     val nnBatchInput = rememberSaveable { mutableStateOf("") }
+    val visitCapInput = rememberSaveable { mutableStateOf("") }
     var editingField by remember { mutableStateOf<String?>(null) }
 
     fun openField(field: String) {
@@ -622,6 +724,7 @@ private fun AnalysisSettingsContent(
             "threads" -> threadsInput.value = "$numThreads"
             "pv_len" -> pvLenInput.value = "$analysisPVLen"
             "nn_batch" -> nnBatchInput.value = "$nnMaxBatchSize"
+            "visit_cap" -> visitCapInput.value = "$visitCapContempt"
         }
     }
 
@@ -632,6 +735,11 @@ private fun AnalysisSettingsContent(
             "threads" -> threadsInput.value.toIntOrNull()?.coerceIn(1, 8)?.let { onNumThreadsChange(it); saveInt("num_threads", it) }
             "pv_len" -> pvLenInput.value.toIntOrNull()?.coerceIn(0, 30)?.let { onAnalysisPVLenChange(it); saveInt("analysis_pv_len", it) }
             "nn_batch" -> nnBatchInput.value.toIntOrNull()?.coerceIn(0, 32)?.let { onNnMaxBatchSizeChange(it); saveInt("nn_max_batch", it) }
+            "visit_cap" -> visitCapInput.value.toIntOrNull()?.let {
+                val normalized = OpponentVisitCap.normalize(it)
+                onVisitCapContemptChange(normalized)
+                saveInt(OpponentVisitCap.PREF_KEY, normalized)
+            }
         }
         editingField = null
         lastEditedField = field
@@ -739,6 +847,28 @@ private fun AnalysisSettingsContent(
             Text(stringResource(R.string.nn_batch_hint), fontSize = 12.sp)
             Spacer(Modifier.height(16.dp))
         }
+
+        Text(stringResource(R.string.visit_cap_label), fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.visit_cap_hint), fontSize = 12.sp)
+        Slider(
+            value = visitCapContempt.coerceIn(OpponentVisitCap.DISABLED, OpponentVisitCap.SLIDER_MAX).toFloat(),
+            onValueChange = { onVisitCapContemptChange(OpponentVisitCap.normalize(it.roundToInt())) },
+            onValueChangeFinished = { saveInt(OpponentVisitCap.PREF_KEY, OpponentVisitCap.normalize(visitCapContempt)) },
+            valueRange = 0f..OpponentVisitCap.SLIDER_MAX.toFloat(),
+        )
+        EditableValueText(
+            value = if (visitCapContempt == OpponentVisitCap.DISABLED) stringResource(R.string.visit_cap_off) else "$visitCapContempt",
+            onClick = { openField("visit_cap") },
+            modifier = Modifier.onGloballyPositioned { fieldPositions["visit_cap"] = it.positionInParent().y.toInt() },
+        )
+        if (OpponentVisitCap.isTooCloseToThreads(visitCapContempt, numThreads)) {
+            Text(
+                stringResource(R.string.visit_cap_thread_warning, numThreads),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
     }
     }
 
@@ -748,6 +878,7 @@ private fun AnalysisSettingsContent(
         "threads" -> EditDialog(stringResource(R.string.threads_label), threadsInput.value, { threadsInput.value = it }) { applyField(field) }
         "pv_len" -> EditDialog(stringResource(R.string.pv_len_label), pvLenInput.value, { pvLenInput.value = it }) { applyField(field) }
         "nn_batch" -> EditDialog(stringResource(R.string.nn_batch_label), nnBatchInput.value, { nnBatchInput.value = it }) { applyField(field) }
+        "visit_cap" -> EditDialog(stringResource(R.string.visit_cap_label), visitCapInput.value, { visitCapInput.value = it }) { applyField(field) }
     }
 
     LaunchedEffect(settingsRefreshTick) {
@@ -766,10 +897,22 @@ private fun GameSettingsContent(
     onAllowResignationChange: (Boolean) -> Unit,
     ponderingEnabled: Boolean,
     onPonderingEnabledChange: (Boolean) -> Unit,
+    stoneSoundEnabled: Boolean,
+    onStoneSoundEnabledChange: (Boolean) -> Unit,
+    animationsEnabled: Boolean,
+    onAnimationsEnabledChange: (Boolean) -> Unit,
+    autoSaveEnabled: Boolean,
+    onAutoSaveEnabledChange: (Boolean) -> Unit,
+    autoSaveInterval: Int,
+    onAutoSaveIntervalChange: (Int) -> Unit,
     showAiPlan: Boolean,
     onShowAiPlanChange: (Boolean) -> Unit,
     saveBool: (String, Boolean) -> Unit,
+    saveInt: (String, Int) -> Unit,
 ) {
+    var editingAutoSaveInterval by remember { mutableStateOf(false) }
+    val autoSaveIntervalInput = rememberSaveable { mutableStateOf("") }
+
     SwitchSettingCard(
         heading = { Text(stringResource(R.string.resign_label)) },
         caption = { Text(stringResource(R.string.resign_hint), fontSize = 12.sp) },
@@ -811,6 +954,76 @@ private fun GameSettingsContent(
     Spacer(Modifier.height(12.dp))
 
     SwitchSettingCard(
+        heading = { Text(stringResource(R.string.stone_sound)) },
+        caption = { Text(stringResource(R.string.stone_sound_hint), fontSize = 12.sp) },
+        icon = { Icon(Icons.Filled.Settings, null) },
+        trailing = {
+            Box(
+                Modifier
+                    .width(64.dp)
+                    .padding(start = 8.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Switcher(
+                    checked = stoneSoundEnabled,
+                    onCheckStateChange = { onStoneSoundEnabledChange(it); saveBool("stone_sound", it) },
+                )
+            }
+        },
+    )
+    Spacer(Modifier.height(12.dp))
+
+    SwitchSettingCard(
+        heading = { Text(stringResource(R.string.board_animations_label)) },
+        caption = { Text(stringResource(R.string.board_animations_hint), fontSize = 12.sp) },
+        icon = { Icon(Icons.Filled.Play, null) },
+        trailing = {
+            Box(
+                Modifier
+                    .width(64.dp)
+                    .padding(start = 8.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Switcher(
+                    checked = animationsEnabled,
+                    onCheckStateChange = { onAnimationsEnabledChange(it); saveBool("board_animations", it) },
+                )
+            }
+        },
+    )
+    Spacer(Modifier.height(12.dp))
+
+    SwitchSettingCard(
+        heading = { Text(stringResource(R.string.auto_save_label)) },
+        caption = { Text(stringResource(R.string.auto_save_hint), fontSize = 12.sp) },
+        icon = { Icon(Icons.Filled.Save, null) },
+        trailing = {
+            Box(
+                Modifier
+                    .width(64.dp)
+                    .padding(start = 8.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Switcher(
+                    checked = autoSaveEnabled,
+                    onCheckStateChange = { onAutoSaveEnabledChange(it); saveBool("auto_save", it) },
+                )
+            }
+        },
+    )
+    if (autoSaveEnabled) {
+        Spacer(Modifier.height(12.dp))
+        AutoSaveIntervalCard(
+            interval = autoSaveInterval,
+            onClick = {
+                autoSaveIntervalInput.value = "$autoSaveInterval"
+                editingAutoSaveInterval = true
+            },
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+
+    SwitchSettingCard(
         heading = { Text(stringResource(R.string.ai_show_ai_plan)) },
         caption = { Text(stringResource(R.string.ai_show_ai_plan_hint), fontSize = 12.sp) },
         icon = { Icon(Icons.Filled.Document, null) },
@@ -828,6 +1041,35 @@ private fun GameSettingsContent(
             }
         },
     )
+
+    if (editingAutoSaveInterval) {
+        FluentModalDialog(
+            onDismiss = { editingAutoSaveInterval = false },
+            title = stringResource(R.string.auto_save_interval_label),
+        ) {
+            Text(stringResource(R.string.auto_save_interval_hint), fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            TextField(
+                value = autoSaveIntervalInput.value,
+                onValueChange = { autoSaveIntervalInput.value = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.auto_save_interval_label)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                SubtleButton(onClick = { editingAutoSaveInterval = false }) { Text(stringResource(R.string.back)) }
+                AccentButton(onClick = {
+                    autoSaveIntervalInput.value.trim().toIntOrNull()?.let { requested ->
+                        val interval = AutoSavePolicy.normalizeInterval(requested)
+                        onAutoSaveIntervalChange(interval)
+                        saveInt(AutoSavePolicy.PREF_AUTO_SAVE_INTERVAL, interval)
+                    }
+                    editingAutoSaveInterval = false
+                }) { Text(stringResource(R.string.confirm)) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -843,19 +1085,23 @@ private fun UiSettingsContent(
     personalization: com.chuishui.katago.config.PersonalizationSettings,
     onPersonalizationChange: (com.chuishui.katago.config.PersonalizationSettings) -> Unit,
 ) {
-    PersonalizationSection(
-        settings = personalization,
-        onSettingsChange = onPersonalizationChange,
-    )
-    Spacer(Modifier.height(24.dp))
-
-    Text(stringResource(R.string.theme_label), fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(8.dp))
     val themeNames = listOf(
         stringResource(R.string.theme_system),
         stringResource(R.string.theme_light),
         stringResource(R.string.theme_dark),
     )
+    val languageCodes = listOf("system", "en", "zh", "zh-rTW", "ja", "ko", "de")
+    val languageNames = listOf(
+        stringResource(R.string.language_system),
+        "English",
+        "\u7b80\u4f53\u4e2d\u6587",
+        "\u7e41\u9ad4\u4e2d\u6587",
+        "\u65e5\u672c\u8a9e",
+        "\ud55c\uad6d\uc5b4",
+        "Deutsch",
+    )
+    Text(stringResource(R.string.theme_label), fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
     ComboBox(
         items = themeNames,
         selected = themePreference,
@@ -876,17 +1122,6 @@ private fun UiSettingsContent(
         fontSize = 12.sp,
     )
     Spacer(Modifier.height(16.dp))
-
-    val languageCodes = listOf("system", "en", "zh", "zh-rTW", "ja", "ko", "de")
-    val languageNames = listOf(
-        stringResource(R.string.language_system),
-        "English",
-        "\u7b80\u4f53\u4e2d\u6587",
-        "\u7e41\u9ad4\u4e2d\u6587",
-        "\u65e5\u672c\u8a9e",
-        "\ud55c\uad6d\uc5b4",
-        "Deutsch",
-    )
     ComboBox(
         header = stringResource(R.string.language_label),
         placeholder = stringResource(R.string.language_system),
@@ -899,6 +1134,13 @@ private fun UiSettingsContent(
             recreate()
         },
     )
+    Spacer(Modifier.height(24.dp))
+    PersonalizationSection(
+        settings = personalization,
+        onSettingsChange = onPersonalizationChange,
+    )
+    Spacer(Modifier.height(24.dp))
+    PlayerProfileSettings()
 }
 
 @Composable
@@ -923,8 +1165,8 @@ private fun BackupSettingsContent(
     Text(stringResource(R.string.restore_defaults_label), fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SubtleButton(onClick = { onShowRestoreConfirm() }) {
-            Text(stringResource(R.string.restore_defaults_label), color = MaterialTheme.colorScheme.error)
+        Button(onClick = { onShowRestoreConfirm() }) {
+            Text(stringResource(R.string.restore_defaults_label))
         }
     }
     Text(stringResource(R.string.restore_defaults_hint), fontSize = 12.sp)
@@ -974,6 +1216,26 @@ private fun OpenClSettingsContent(
 }
 
 @Composable
+private fun SettingsToggle(
+    title: String,
+    hint: String,
+    icon: @Composable () -> Unit,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    SwitchSettingCard(
+        heading = { Text(title) },
+        caption = { Text(hint, fontSize = 12.sp) },
+        icon = icon,
+        trailing = {
+            Box(Modifier.width(64.dp).padding(start = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                Switcher(checked = checked, onCheckStateChange = onChange)
+            }
+        },
+    )
+}
+
+@Composable
 private fun SwitchSettingCard(
     heading: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -1015,6 +1277,57 @@ private fun SwitchSettingCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 trailing()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoSaveIntervalCard(
+    interval: Int,
+    onClick: () -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Row(
+            Modifier
+                .heightIn(min = 62.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .widthIn(min = 48.dp)
+                    .defaultMinSize(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Save, null)
+            }
+            Column(Modifier.weight(1f).padding(vertical = 13.dp)) {
+                Text(stringResource(R.string.auto_save_interval_label))
+                ProvideTextStyle(FluentTheme.typography.caption.copy(FluentTheme.colors.text.text.secondary)) {
+                    Text(stringResource(R.string.auto_save_interval_hint), fontSize = 12.sp)
+                }
+            }
+            Row(
+                Modifier.padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = pluralStringResource(R.plurals.auto_save_interval_value, interval, interval),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                )
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    null,
+                    modifier = Modifier.size(16.dp),
+                    tint = FluentTheme.colors.text.text.secondary,
+                )
             }
         }
     }

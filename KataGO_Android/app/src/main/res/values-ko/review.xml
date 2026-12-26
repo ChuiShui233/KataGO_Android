@@ -1,0 +1,12 @@
+<resources>
+    <string name="review_title">대국 분석</string>
+    <string name="review_history">승률 그래프</string>
+    <string name="review_variation">변화도</string>
+    <string name="review_current">현재 국면</string>
+    <string name="review_start">대국 시작</string>
+    <string name="review_black_rate">흑 승률</string>
+    <string name="review_no_rates">아직 기록된 승률이 없습니다.</string>
+    <string name="review_no_pv">현재 국면에 대한 엔진의 예상 수순이 없습니다.</string>
+    <string name="review_pv_hint">번호는 현재 국면에서 엔진이 예상한 수순입니다. 0수로 돌아가면 원래 국면을 볼 수 있습니다.</string>
+    <string name="review_chart_hint">그래프를 누르거나 드래그하여 복기하세요. 빈 구간은 분석 자료가 없습니다.</string>
+</resources>

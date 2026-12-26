@@ -10,6 +10,7 @@
 #include "../search/asyncbot.h"
 #include "../search/evalcache.h"
 #include "../search/searchnode.h"
+#include "../program/play.h"
 #include "../program/playutils.h"
 #include "../program/setup.h"
 #include "../tests/testsearchcommon.h"
@@ -56,7 +57,7 @@ void Tests::runNNLessSearchTests() {
 .........
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->runWholeSearch(nextPla);
@@ -138,7 +139,7 @@ ooooooo
 ...o...
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     {
       //--------------------------------------
@@ -206,7 +207,7 @@ o..oo.x
 )%%");
     Player nextPla = P_BLACK;
     Rules rules = Rules::getTrompTaylorish();
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
     hist.makeBoardMoveAssumeLegal(board,Location::ofString("B5",board),nextPla,NULL);
     nextPla = getOpp(nextPla);
     hist.makeBoardMoveAssumeLegal(board,Location::ofString("pass",board),nextPla,NULL);
@@ -379,7 +380,7 @@ o..o.oo
     Player nextPla = P_WHITE;
     Rules rules = Rules::getTrompTaylorish();
     rules.multiStoneSuicideLegal = false;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     {
       cout << "First with no pruning" << endl;
@@ -441,7 +442,7 @@ o..o.oo
 .........
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->runWholeSearch(nextPla);
@@ -512,7 +513,7 @@ o..o.oo
 .........
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->runWholeSearch(nextPla);
@@ -553,7 +554,7 @@ o..o.oo
 .........
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->setRootSymmetryPruningOnly({0,3,4,7});
@@ -595,7 +596,7 @@ o..o.oo
 .........
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->setRootSymmetryPruningOnly({0,3,4,7});
@@ -652,7 +653,7 @@ xx......x
     }
 
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->setRootSymmetryPruningOnly({0,3,4,7});
@@ -730,7 +731,7 @@ xx......x
     }
 
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->setRootSymmetryPruningOnly({0,3,4,7});
@@ -808,7 +809,7 @@ xx......x
     }
 
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->setRootSymmetryPruningOnly({0,3,4,7});
@@ -878,7 +879,7 @@ xx......x
 .......
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search->runWholeSearch(nextPla);
@@ -979,7 +980,7 @@ xxxxooo
 .xxxooo
 )%%");
     Player nextPla = P_WHITE;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     search->setPosition(nextPla,board,hist);
     search2->setPosition(nextPla,board,hist);
@@ -1069,7 +1070,7 @@ o.oo.oo
 .oooooo
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -1140,7 +1141,7 @@ oo.oxxxxxxxxoo
 ooooo.oooooooo
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -1205,7 +1206,7 @@ ooooo.oooooooo
 .......
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -1260,7 +1261,7 @@ ooooo.oooooooo
 .......
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -1316,7 +1317,7 @@ ooooo.oooooooo
 .......
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -1370,7 +1371,7 @@ xxx...xxx
 xxxxxxxxx
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -1484,7 +1485,7 @@ xxxxxxxxx
 .......
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -1559,6 +1560,49 @@ xxxxxxxxx
       cout << "Testing 2 visits allowDirectPolicyMoves true..." << endl;
       bool allowDirectPolicyMoves = true;
       printResults(search,allowDirectPolicyMoves);
+      delete search;
+    }
+
+    auto getPolicyTarget = [](const Search* search, bool allowDirectPolicyMoves) {
+      vector<PolicyTargetMove> target;
+      vector<Loc> locsBuf;
+      vector<double> playSelectionValuesBuf;
+      Play::extractPolicyTarget(target,search,search->rootNode,locsBuf,playSelectionValuesBuf,allowDirectPolicyMoves);
+      return target;
+    };
+    auto printPolicyTarget = [](const Search* search, const vector<PolicyTargetMove>& target) {
+      for(const PolicyTargetMove& move: target)
+        cout << Location::toString(move.loc,search->getRootBoard()) << " " << move.policyTarget << endl;
+    };
+    {
+      SearchParams params;
+      params.maxVisits = 1;
+      Search* search = new Search(params, nnEval, &logger, "autoSearchRandSeed");
+      search->setPosition(nextPla,board,hist);
+      search->runWholeSearch(nextPla);
+
+      cout << "Testing 1 visits extractPolicyTarget allowDirectPolicyMoves true..." << endl;
+      vector<PolicyTargetMove> target = getPolicyTarget(search,true);
+      testAssert(target.size() > 0);
+      printPolicyTarget(search,target);
+      delete search;
+    }
+    {
+      SearchParams params;
+      params.maxVisits = 2;
+      Search* search = new Search(params, nnEval, &logger, "autoSearchRandSeed");
+      search->setPosition(nextPla,board,hist);
+      search->runWholeSearch(nextPla);
+
+      cout << "Testing 2 visits extractPolicyTarget, same with and without allowDirectPolicyMoves..." << endl;
+      vector<PolicyTargetMove> targetDirect = getPolicyTarget(search,true);
+      vector<PolicyTargetMove> targetNoDirect = getPolicyTarget(search,false);
+      testAssert(targetDirect.size() == targetNoDirect.size());
+      for(size_t i = 0; i<targetDirect.size(); i++) {
+        testAssert(targetDirect[i].loc == targetNoDirect[i].loc);
+        testAssert(targetDirect[i].policyTarget == targetNoDirect[i].policyTarget);
+      }
+      printPolicyTarget(search,targetDirect);
       delete search;
     }
     {
@@ -1636,7 +1680,7 @@ ooooooo
 .o.oo.x
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     {
       //--------------------------------------
@@ -1732,7 +1776,7 @@ oo..o..oo
       avoidMoveUntilByLoc[Board::PASS_LOC] = 3;
 
       Player nextPla = P_WHITE;
-      BoardHistory hist(board,nextPla,rules,0,false);
+      BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
       search->setPosition(nextPla,board,hist);
       search->setAvoidMoveUntilByLoc(avoidMoveUntilByLoc,avoidMoveUntilByLoc);
@@ -1800,7 +1844,7 @@ oo..o..oo
       avoidMoveUntilByLoc[Board::PASS_LOC] = 3;
 
       Player nextPla = P_WHITE;
-      BoardHistory hist(board,nextPla,rules,0,false);
+      BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
       search->setPosition(nextPla,board,hist);
       search->setAvoidMoveUntilByLoc(avoidMoveUntilByLoc,avoidMoveUntilByLoc);
@@ -1848,7 +1892,7 @@ oo..o..oo
       avoidMoveUntilByLoc[Board::PASS_LOC] = 10;
 
       Player nextPla = P_WHITE;
-      BoardHistory hist(board,nextPla,rules,0,false);
+      BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
       search->setPosition(nextPla,board,hist);
       search->setAvoidMoveUntilByLoc(avoidMoveUntilByLoc,vector<int>());
@@ -1907,7 +1951,7 @@ oo..o..oo
 .......
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -1974,7 +2018,7 @@ oo..o..oo
 .......
 )%%");
     Player nextPla = P_WHITE;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -2041,7 +2085,7 @@ oxooox.
 .ooox.x
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -2108,7 +2152,7 @@ oxooox.
 .ooox.x
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -2147,7 +2191,7 @@ oxooox.
 .ooox.x
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -2186,7 +2230,7 @@ oxooox.
 .ooox.x
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -2225,7 +2269,7 @@ oxooox.
 .ooox.x
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     PrintTreeOptions options;
     options = options.maxDepth(1);
@@ -2264,7 +2308,7 @@ xxoxx
 x.x.x
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
     PrintTreeOptions options;
     options = options.maxDepth(1);
 
@@ -2334,7 +2378,7 @@ xxoxx
 x.x.x
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
     PrintTreeOptions options;
     options = options.maxDepth(1);
 
@@ -2399,7 +2443,7 @@ x.x.x
 .............
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
     PrintTreeOptions options;
     options = options.maxDepth(1);
 
@@ -2475,6 +2519,19 @@ x.x.x
       const std::vector<double> relativeProbs({40,20,160,80,10,10});
       const double temperature = 0.00001;
       const double onlyBelowProb = 0.2;
+      testRelativeProbs(relativeProbs, temperature, onlyBelowProb);
+    }
+    {
+      const std::vector<double> relativeProbs({40,20,160,80,10,10});
+      const double temperature = 0.0;
+      const double onlyBelowProb = 0.2;
+      testRelativeProbs(relativeProbs, temperature, onlyBelowProb);
+    }
+    {
+      //Every probability is exactly at the threshold
+      const std::vector<double> relativeProbs({1,1,1,1});
+      const double temperature = 0.0;
+      const double onlyBelowProb = 0.5;
       testRelativeProbs(relativeProbs, temperature, onlyBelowProb);
     }
   }
@@ -2575,7 +2632,7 @@ x.x.x
 .......
 )%%");
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
 
     // Search 1: params A.
     search->setPosition(nextPla,board,hist);
@@ -2621,6 +2678,240 @@ x.x.x
 
   {
     cout << "===================================================================" << endl;
+    cout << "Visit cap contempt" << endl;
+    cout << "===================================================================" << endl;
+
+    NNEvaluator* nnEval = startNNEval(modelFile,logger,"",NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,0,true,false,false,true,false);
+    Rules rules = Rules::getTrompTaylorish();
+    Board board = Board::parseBoard(9,9,R"%%(
+.........
+.........
+..x..o...
+.........
+..x...o..
+...o.....
+..o.x.x..
+.........
+.........
+)%%");
+
+    //Check that capped nonterminal nodes that reached the cap have a snapshot, and that their child weight distribution
+    //matches it. Relies on this test net giving every visit the same weight. Multithreading and virtual losses can
+    //make the distribution overshoot, so the tolerance is looser then.
+    //Returns the number of snapshot nodes well past the cap.
+    auto checkTree = [&](Search* search, Player cappedPla, int64_t visitCap, int numThreads) {
+      testAssert(search->getVisitCap(P_BLACK) == (cappedPla == P_BLACK ? visitCap : 0));
+      testAssert(search->getVisitCap(P_WHITE) == (cappedPla == P_WHITE ? visitCap : 0));
+      vector<SearchNode*> nodes = search->enumerateTreePostOrder();
+      int numNodesWellPastCap = 0;
+      for(SearchNode* node: nodes) {
+        int64_t visits = node->stats.visits.load(std::memory_order_acquire);
+        const VisitCapSnapshot* snapshot = node->visitCapSnapshot.load(std::memory_order_acquire);
+        if(cappedPla == C_EMPTY || node->nextPla != cappedPla || visits < visitCap) {
+          testAssert(snapshot == NULL);
+          continue;
+        }
+        //Every nonterminal node gets an NN evaluation on its first visit. Terminal nodes are scored without one
+        //and never expanded, so they have no children and never take a snapshot.
+        if(node->getNNOutput() == NULL) {
+          testAssert(node->state.load(std::memory_order_acquire) == SearchNode::STATE_UNEVALUATED);
+          testAssert(node->getChildren().getCapacity() == 0);
+          testAssert(snapshot == NULL);
+          continue;
+        }
+        testAssert(snapshot != NULL);
+        if(visits >= 3 * visitCap)
+          numNodesWellPastCap++;
+
+        ConstSearchNodeChildrenReference children = node->getChildren();
+        int childrenCapacity = children.getCapacity();
+        double totalWeight = 0.0;
+        double totalFrac = 0.0;
+        int numChildren = 0;
+        for(int i = 0; i<childrenCapacity; i++) {
+          const SearchNode* child = children[i].getIfAllocated();
+          if(child == NULL)
+            break;
+          numChildren++;
+          totalWeight += child->stats.getChildWeight(children[i].getEdgeVisits());
+          totalFrac += snapshot->getWeightFrac(search->getPos(children[i].getMoveLoc()));
+        }
+        testAssert(std::fabs(totalFrac - 1.0) < 1e-6);
+        double weightPerVisit = totalWeight / (double)std::max((int64_t)1, visits - 1);
+        double tolerance;
+        if(numThreads == 1)
+          tolerance = 1.0 * weightPerVisit + 1e-6;
+        else
+          tolerance = (numThreads * search->searchParams.numVirtualLossesPerThread + 2.0) * weightPerVisit;
+        for(int i = 0; i<numChildren; i++) {
+          const SearchNode* child = children[i].getIfAllocated();
+          int64_t edgeVisits = children[i].getEdgeVisits();
+          double childWeight = child->stats.getChildWeight(edgeVisits);
+          double frac = snapshot->getWeightFrac(search->getPos(children[i].getMoveLoc()));
+          //With one thread, the snapshot is taken at exactly cap-1 edge visits.
+          if(numThreads == 1) {
+            double edgeVisitsAtSnapshot = frac * (double)(visitCap - 1);
+            testAssert(std::fabs(edgeVisitsAtSnapshot - std::round(edgeVisitsAtSnapshot)) < 1e-6);
+          }
+          //A child with no share may only have visits that were in flight when the snapshot was taken.
+          if(frac <= 0.0)
+            testAssert(edgeVisits <= numThreads);
+          testAssert(std::fabs(childWeight - frac * totalWeight) <= tolerance);
+        }
+      }
+      return numNodesWellPastCap;
+    };
+
+    //A capped terminal node far past the cap, which must not have a snapshot.
+    {
+      SearchParams params;
+      params.maxVisits = 80;
+      params.visitCapContempt = 20;
+      params.visitCapContemptPla = P_BLACK;
+      Search search(params, nnEval, &logger, "visitCapTerminalSeed");
+      BoardHistory hist(board, P_BLACK, rules, 0, BoardHistoryModes(false,false));
+      search.setPosition(P_BLACK, board, hist);
+      //Only pass is allowed for both plies, so the capped terminal child must
+      //accumulate well past the cap regardless of NN preferences or scheduling.
+      vector<int> avoid(Board::MAX_ARR_SIZE, 2);
+      avoid[Board::PASS_LOC] = 0;
+      search.setAvoidMoveUntilByLoc(avoid, avoid);
+      search.runWholeSearch(P_BLACK);
+      const SearchNode* afterPass = search.getChildForMove(search.rootNode, Board::PASS_LOC);
+      testAssert(afterPass != NULL);
+      const SearchNode* terminal = search.getChildForMove(afterPass, Board::PASS_LOC);
+      testAssert(terminal != NULL);
+      testAssert(terminal->stats.visits.load(std::memory_order_acquire) >= 3 * params.visitCapContempt);
+      testAssert(terminal->getNNOutput() == NULL);
+      testAssert(terminal->visitCapSnapshot.load(std::memory_order_acquire) == NULL);
+      checkTree(&search, P_BLACK, params.visitCapContempt, params.numThreads);
+    }
+
+    auto runTest = [&](int numThreads) {
+      cout << "Threads: " << numThreads << endl;
+      SearchParams params;
+      params.maxVisits = 1500;
+      params.maxVisitsPondering = 1500;
+      params.numThreads = numThreads;
+      params.visitCapContempt = 20;
+      Search* search = new Search(params, nnEval, &logger, "visitCapContemptSeed" + Global::intToString(numThreads));
+      Player nextPla = P_BLACK;
+      BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
+      search->setPosition(nextPla,board,hist);
+
+      //Visits of the chosen root child just before the move was made.
+      int64_t chosenChildVisits = 0;
+      //Plays the most visited root child that has an NN output. makeMove clears the tree rather than reusing a child
+      //without one, which happens when the move is a pass that ends the game.
+      auto playChosenMove = [&](Player pla) {
+        Loc loc = Board::NULL_LOC;
+        chosenChildVisits = 0;
+        ConstSearchNodeChildrenReference children = search->getRootNode()->getChildren();
+        for(int i = 0; i<children.getCapacity(); i++) {
+          const SearchNode* child = children[i].getIfAllocated();
+          if(child == NULL)
+            break;
+          int64_t childVisits = child->stats.visits.load(std::memory_order_acquire);
+          if(child->getNNOutput() != NULL && childVisits > chosenChildVisits) {
+            loc = children[i].getMoveLoc();
+            chosenChildVisits = childVisits;
+          }
+        }
+        testAssert(loc != Board::NULL_LOC);
+        testAssert(chosenChildVisits >= 2);
+        testAssert(search->makeMove(loc,pla));
+      };
+      //A kept tree starts with the chosen child's visits, so needs that many fewer playouts, up to one per thread.
+      auto treeWasKept = [&]() {
+        return search->lastSearchNumPlayouts <= params.maxVisits - chosenChildVisits + numThreads - 1;
+      };
+      auto treeWasCleared = [&]() {
+        return search->lastSearchNumPlayouts >= params.maxVisits;
+      };
+
+      int numNodesWellPastCap = 0;
+
+      //Search for black, so white is capped.
+      search->runWholeSearch(P_BLACK);
+      numNodesWellPastCap += checkTree(search, P_WHITE, 20, numThreads);
+
+      //Ponder on white's turn. The search is still for black, so white stays capped.
+      playChosenMove(P_BLACK);
+      search->runWholeSearch(P_WHITE,true);
+      cout << "Tree kept when pondering with the capped player to move: " << treeWasKept() << endl;
+      numNodesWellPastCap += checkTree(search, P_WHITE, 20, numThreads);
+
+      //Back to searching for black, same caps.
+      playChosenMove(P_WHITE);
+      search->runWholeSearch(P_BLACK);
+      cout << "Tree kept when searching for the uncapped player again: " << treeWasKept() << endl;
+      numNodesWellPastCap += checkTree(search, P_WHITE, 20, numThreads);
+
+      //Explicitly cap black instead.
+      params.visitCapContemptPla = P_BLACK;
+      search->setParamsNoClearing(params);
+      playChosenMove(P_BLACK);
+      search->runWholeSearch(P_WHITE);
+      cout << "Tree cleared when the capped player changes: " << treeWasCleared() << endl;
+      numNodesWellPastCap += checkTree(search, P_BLACK, 20, numThreads);
+
+      //Searching for black keeps black capped when set explicitly.
+      playChosenMove(P_WHITE);
+      search->runWholeSearch(P_BLACK);
+      cout << "Tree kept when searching for the capped player with visitCapContemptPla set: " << treeWasKept() << endl;
+      numNodesWellPastCap += checkTree(search, P_BLACK, 20, numThreads);
+
+      //Changing the cap clears the tree.
+      params.visitCapContempt = 40;
+      search->setParamsNoClearing(params);
+      playChosenMove(P_BLACK);
+      search->runWholeSearch(P_WHITE);
+      cout << "Tree cleared when the cap changes: " << treeWasCleared() << endl;
+      numNodesWellPastCap += checkTree(search, P_BLACK, 40, numThreads);
+
+      //Disabling the cap clears the tree.
+      params.visitCapContempt = 0;
+      search->setParamsNoClearing(params);
+      playChosenMove(P_WHITE);
+      search->runWholeSearch(P_BLACK);
+      cout << "Tree cleared when the cap is disabled: " << treeWasCleared() << endl;
+      checkTree(search, C_EMPTY, 0, numThreads);
+
+      //Enabling it again clears the tree.
+      params.visitCapContempt = 20;
+      params.visitCapContemptPla = C_EMPTY;
+      search->setParamsNoClearing(params);
+      playChosenMove(P_BLACK);
+      search->runWholeSearch(P_WHITE);
+      cout << "Tree cleared when the cap is enabled: " << treeWasCleared() << endl;
+      numNodesWellPastCap += checkTree(search, P_BLACK, 20, numThreads);
+
+      cout << "Found enough capped nodes well past the cap to exercise the snapshot matching: " << (numNodesWellPastCap >= 10) << endl;
+
+      //A cap of 1 is rejected.
+      params.visitCapContempt = 1;
+      search->setParamsNoClearing(params);
+      bool threw = false;
+      try {
+        search->runWholeSearch(P_WHITE);
+      }
+      catch(const StringError& e) {
+        (void)e;
+        threw = true;
+      }
+      cout << "Cap of 1 is rejected: " << threw << endl;
+
+      delete search;
+    };
+    runTest(1);
+    runTest(4);
+
+    delete nnEval;
+    cout << endl;
+  }
+
+  {
+    cout << "===================================================================" << endl;
     cout << "Board size distribution" << endl;
     cout << "===================================================================" << endl;
     ConfigParser cfg;
@@ -2642,7 +2933,7 @@ x.x.x
       BoardHistory hist;
       ExtraBlackAndKomi extraBlackAndKomi;
       OtherGameProperties otherGameProps;
-      gameInit.createGame(board,pla,hist,extraBlackAndKomi,NULL,PlaySettings(),otherGameProps,NULL,false);
+      gameInit.createGame(board,pla,hist,extraBlackAndKomi,NULL,PlaySettings(),otherGameProps,NULL,BoardHistoryModes());
       boardSizeDistribution[std::make_pair(board.x_size,board.y_size)] += 1;
     }
     for(int x = 2; x<=8; x += 2) {

@@ -121,6 +121,9 @@ void AsyncBot::setAvoidMoveUntilRescaleRoot(bool b) {
   stopAndWait();
   search->setAvoidMoveUntilRescaleRoot(b);
 }
+void AsyncBot::setRootFocus(const std::vector<Loc>& moves, const std::vector<double>& weights, double prob) {
+  search->setRootFocus(moves,weights,prob);
+}
 void AsyncBot::setRootHintLoc(Loc loc) {
   stopAndWait();
   search->setRootHintLoc(loc);
@@ -472,7 +475,10 @@ void AsyncBot::internalSearchThreadLoop() {
           if(!search->getRootValues(unusedVals)) {
             periodToWait = periodToWait * 1.25 + 0.001;
             double cap = std::max(firstCallbackAfter, (callbackPeriod < 0 ? 1.0 : callbackPeriod));
-            periodToWait = std::min(periodToWait,cap);
+            //Always wait a little. With a cap of zero, wait_for returns immediately and this thread reacquires
+            //controlMutex right away, so the thread trying to stop this loop may never get the mutex, and a search
+            //that ends before it has any root values could then never stop this loop.
+            periodToWait = std::max(std::min(periodToWait,cap),0.001);
             continue;
           }
           gotReportYet = true;

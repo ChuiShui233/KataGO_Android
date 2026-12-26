@@ -35,7 +35,7 @@ cvk_command_queue::cvk_command_queue(
     std::vector<cl_queue_properties>&& properties_array)
     : api_object(ctx), m_device(device), m_properties(properties),
       m_properties_array(std::move(properties_array)), m_executor(nullptr),
-      m_command_batch(nullptr), m_vulkan_queue(device->vulkan_queue_allocate()),
+      m_vulkan_queue(device->vulkan_queue_allocate()),
       m_command_pool(device, m_vulkan_queue.queue_family()),
       m_max_cmd_batch_size(device->get_max_cmd_batch_size()),
       m_max_first_cmd_batch_size(device->get_max_first_cmd_batch_size()),
@@ -187,7 +187,7 @@ cl_int cvk_command_queue::enqueue_command(cvk_command* cmd, _cl_event** event) {
     if (cmd->can_be_batched()) {
         if (!m_command_batch) {
             // Create a new command batch
-            m_command_batch = new cvk_command_batch(this);
+            m_command_batch = std::make_unique<cvk_command_batch>(this);
         }
 
         // Add command to current batch
@@ -284,23 +284,27 @@ cl_int cvk_command_queue::enqueue_command_with_deps(
 }
 
 cl_int cvk_command_queue::end_current_command_batch(bool from_flush) {
-    if (m_command_batch && m_command_batch->batch_size() > 0) {
-        TRACE_FUNCTION("queue", (uintptr_t)this, "batch_size",
-                       m_command_batch->batch_size());
-
-        if (!m_command_batch->end()) {
-            return CL_OUT_OF_RESOURCES;
-        }
-        enqueue_command(m_command_batch);
-
-        for (auto& controller : m_controllers) {
-            controller->update_after_end_current_command_batch(from_flush);
-        }
-
-        m_command_batch = nullptr;
-
-        batch_enqueued();
+    std::unique_ptr<cvk_command_batch> cmd_batch = std::move(m_command_batch);
+    if (cmd_batch == nullptr || cmd_batch->batch_size() == 0) {
+        return CL_SUCCESS;
     }
+
+    TRACE_FUNCTION("queue", (uintptr_t)this, "batch_size",
+                   cmd_batch->batch_size());
+
+    if (!cmd_batch->end()) {
+        return CL_OUT_OF_RESOURCES;
+    }
+    enqueue_command(cmd_batch.get());
+
+    for (auto& controller : m_controllers) {
+        controller->update_after_end_current_command_batch(cmd_batch.get(),
+                                                           from_flush);
+    }
+
+    cmd_batch.release();
+
+    batch_enqueued();
     return CL_SUCCESS;
 }
 
@@ -571,6 +575,11 @@ void cvk_command_pool::free_command_buffer(VkCommandBuffer buf) {
 }
 
 bool cvk_command_buffer::begin() {
+#ifdef CLVK_UNIT_TESTING_ENABLED
+    if (config.force_cvk_command_buffer_begin_error()) {
+        return false;
+    }
+#endif
 
     if (!m_queue->allocate_command_buffer(&m_command_buffer)) {
         return false;
@@ -717,22 +726,18 @@ cl_int cvk_command_kernel::update_global_push_constants(
                            VK_SHADER_STAGE_COMPUTE_BIT, offset, size,
                            &m_argument_values->pod_data()[offset]);
     }
-    if (m_kernel->has_pod_arguments() &&
-        !m_kernel->has_pod_buffer_arguments()) {
-        for (auto& arg : m_kernel->arguments()) {
-            if (arg.kind == kernel_argument_kind::pod_pushconstant ||
-                arg.kind == kernel_argument_kind::pointer_pushconstant) {
-                CVK_ASSERT(arg.offset + arg.size <=
-                           m_argument_values->pod_data().size());
+    for (auto& arg : m_kernel->arguments()) {
+        if (arg.is_pushconstant()) {
+            CVK_ASSERT(arg.offset + arg.size <=
+                       m_argument_values->pod_data().size());
 
-                // Vulkan valid usage states push constants can only be updated
-                // in chunks whose offset and size are a multiple of 4.
-                uint32_t size = round_up(arg.size, 4);
-                uint32_t offset = arg.offset & ~0x3U;
-                vkCmdPushConstants(command_buffer, m_kernel->pipeline_layout(),
-                                   VK_SHADER_STAGE_COMPUTE_BIT, offset, size,
-                                   &m_argument_values->pod_data()[offset]);
-            }
+            // Vulkan valid usage states push constants can only be updated
+            // in chunks whose offset and size are a multiple of 4.
+            uint32_t size = round_up(arg.size, 4);
+            uint32_t offset = arg.offset & ~0x3U;
+            vkCmdPushConstants(command_buffer, m_kernel->pipeline_layout(),
+                               VK_SHADER_STAGE_COMPUTE_BIT, offset, size,
+                               &m_argument_values->pod_data()[offset]);
         }
     }
     return CL_SUCCESS;
@@ -793,10 +798,21 @@ cl_int cvk_command_kernel::dispatch_uniform_region_within_vklimits(
         specConstants[dim_id] = m_dimensions;
     }
 
+    std::optional<uint32_t> subgroup_size = std::nullopt;
+    if (m_kernel->program()->uses_subgroups() ||
+        m_kernel->program()->required_sub_group_size(m_kernel->name()) != 0 ||
+        constants.count(spec_constant::subgroup_max_size) > 0) {
+        subgroup_size = m_kernel->subgroup_size_for_ndrange(m_queue->device(),
+                                                            m_ndrange.lws);
+        if (subgroup_size.value() == 0) {
+            return CL_INVALID_WORK_GROUP_SIZE;
+        }
+    }
     where = constants.find(spec_constant::subgroup_max_size);
     if (where != constants.end()) {
         uint32_t size_id = where->second;
-        specConstants[size_id] = m_queue->device()->sub_group_size();
+        CVK_ASSERT(subgroup_size.has_value());
+        specConstants[size_id] = subgroup_size.value();
     }
 
     // Clspv can allocate spec constants for global offset.
@@ -816,7 +832,7 @@ cl_int cvk_command_kernel::dispatch_uniform_region_within_vklimits(
         specConstants[offset_id] = m_ndrange.offset[2];
     }
 
-    m_pipeline = m_kernel->create_pipeline(specConstants);
+    m_pipeline = m_kernel->create_pipeline(specConstants, subgroup_size);
 
     if (m_pipeline == VK_NULL_HANDLE) {
         return CL_OUT_OF_RESOURCES;
@@ -824,6 +840,18 @@ cl_int cvk_command_kernel::dispatch_uniform_region_within_vklimits(
 
     vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
                       m_pipeline);
+
+    if (m_kernel->num_set_layouts() > 0) {
+        vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                m_kernel->pipeline_layout(), 0,
+                                m_kernel->num_set_layouts(),
+                                m_argument_values->descriptor_sets(), 0, 0);
+    }
+
+    auto err = update_global_push_constants(command_buffer);
+    if (err != CL_SUCCESS) {
+        return err;
+    }
 
     if (auto pc = program->push_constant(pushconstant::region_offset)) {
         CVK_ASSERT(pc->size == 12);
@@ -1082,21 +1110,8 @@ cvk_command_kernel::build_batchable_inner(cvk_command_buffer& command_buffer) {
         }
     }
 
-    // Bind descriptors and update push constants
-    if (m_kernel->num_set_layouts() > 0) {
-        vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                m_kernel->pipeline_layout(), 0,
-                                m_kernel->num_set_layouts(),
-                                m_argument_values->descriptor_sets(), 0, 0);
-    }
-
-    auto err = update_global_push_constants(command_buffer);
-    if (err != CL_SUCCESS) {
-        return err;
-    }
-
     // Dispatch work
-    err = build_and_dispatch_regions(command_buffer);
+    auto err = build_and_dispatch_regions(command_buffer);
     if (err != CL_SUCCESS) {
         return err;
     }
@@ -1105,17 +1120,18 @@ cvk_command_kernel::build_batchable_inner(cvk_command_buffer& command_buffer) {
     VkMemoryBarrier memoryBarrier = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, // sType
                                      nullptr,                          // pNext
                                      VK_ACCESS_SHADER_WRITE_BIT,
-                                     VK_ACCESS_MEMORY_READ_BIT |
-                                         VK_ACCESS_MEMORY_WRITE_BIT};
+                                     VK_ACCESS_TRANSFER_READ_BIT |
+                                         VK_ACCESS_TRANSFER_WRITE_BIT};
 
-    // Workaround for a bug on some NVIDIA devices.
-    // This should already be covered by VK_ACCESS_MEMORY_READ_BIT.
-    memoryBarrier.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
+    // Cover compute shader reads and writes in the same command buffer.
+    memoryBarrier.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT |
+                                   VK_ACCESS_SHADER_WRITE_BIT |
+                                   VK_ACCESS_UNIFORM_READ_BIT;
 
     vkCmdPipelineBarrier(
         command_buffer,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, // srcStageMask
-        VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT |
+        VK_PIPELINE_STAGE_TRANSFER_BIT |
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, // dstStageMask
         0,                                        // dependencyFlags
         1,                                        // memoryBarrierCount
@@ -1136,7 +1152,7 @@ cl_int cvk_command_kernel::do_post_action() {
             return CL_OUT_OF_RESOURCES;
         }
 
-        return cvk_printf(buffer, m_kernel->program()->printf_descriptors(),
+        return cvk_printf(buffer, m_kernel->printf_descriptors(),
                           m_queue->context()->get_printf_callback(),
                           m_queue->context()->get_printf_userdata());
     }

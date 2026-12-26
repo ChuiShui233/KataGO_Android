@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -26,14 +25,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chuishui.katago.ai.config.AiProviderConfig
 import io.github.composefluent.component.AccentButton
+import io.github.composefluent.component.ComboBox
 import io.github.composefluent.component.SubtleButton
 import io.github.composefluent.component.Switcher
 import io.github.composefluent.component.Text
 import io.github.composefluent.component.TextField
 
 /**
- * Edit dialog for a single provider: API key, base URL, model, limits,
- * priorities and the auto/user chat toggles.
+ * Editor for a user-added provider. A blank [providerId]/initial id means a
+ * new entry: there are no built-in vendors, endpoints or model defaults.
  */
 @Composable
 fun AiProviderConfigDialog(
@@ -44,6 +44,9 @@ fun AiProviderConfigDialog(
     onTest: (AiProviderConfig) -> Unit,
 ) {
     if (providerId == null) return
+    val isNew = initial.id.isBlank()
+    var displayName by remember(providerId) { mutableStateOf(initial.displayName) }
+    var protocol by remember(providerId) { mutableStateOf(initial.protocol) }
     var apiKey by remember(providerId) { mutableStateOf(initial.apiKey) }
     var baseUrl by remember(providerId) { mutableStateOf(initial.baseUrl) }
     var model by remember(providerId) { mutableStateOf(initial.model) }
@@ -54,9 +57,33 @@ fun AiProviderConfigDialog(
     var autoAnalysis by remember(providerId) { mutableStateOf(initial.enabledForAutoAnalysis) }
     var userChat by remember(providerId) { mutableStateOf(initial.enabledForUserChat) }
 
+    fun draft() = AiProviderConfig(
+        id = initial.id,
+        displayName = displayName.trim(),
+        protocol = protocol,
+        enabled = enabled,
+        apiKey = apiKey.trim(),
+        baseUrl = baseUrl.trim(),
+        model = model.trim(),
+        maxTokens = maxTokens.takeIf { it > 0 } ?: AiProviderConfig.DEFAULT_MAX_TOKENS,
+        temperature = temperature.coerceIn(0.0, 2.0),
+        priority = priority,
+        enabledForAutoAnalysis = autoAnalysis,
+        enabledForUserChat = userChat,
+    )
+
+    val formValid = displayName.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
+    val canTest = formValid && apiKey.isNotBlank()
+    val protocolNames = listOf(
+        stringResource(R.string.ai_protocol_openai),
+        stringResource(R.string.ai_protocol_anthropic),
+        stringResource(R.string.ai_protocol_gemini),
+    )
+    val protocolIndex = AiProviderConfig.PROTOCOLS.indexOf(protocol).takeIf { it >= 0 } ?: 0
+
     FluentModalDialog(
         onDismiss = onDismiss,
-        title = stringResource(R.string.ai_config_title),
+        title = stringResource(if (isNew) R.string.ai_add_provider_title else R.string.ai_config_title),
     ) {
         Column(
             Modifier
@@ -68,6 +95,25 @@ fun AiProviderConfigDialog(
                 checked = enabled,
                 onCheckStateChange = { enabled = it },
                 text = stringResource(R.string.ai_enable_provider),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.ai_name_label), fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            TextField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.ai_name_placeholder)) },
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.ai_protocol_label), fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            ComboBox(
+                items = protocolNames,
+                selected = protocolIndex,
+                onSelectionChange = { index, _ ->
+                    protocol = AiProviderConfig.PROTOCOLS.getOrElse(index) { AiProviderConfig.PROTOCOL_OPENAI }
+                },
             )
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.ai_apikey_label), fontSize = 12.sp)
@@ -138,41 +184,21 @@ fun AiProviderConfigDialog(
                 onCheckStateChange = { userChat = it },
                 text = stringResource(R.string.ai_allow_user_chat),
             )
+            if (!formValid) {
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.ai_required_fields), fontSize = 12.sp)
+            }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 SubtleButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-                SubtleButton(onClick = {
-                    onTest(
-                        AiProviderConfig(
-                            id = initial.id,
-                            enabled = enabled,
-                            apiKey = apiKey,
-                            baseUrl = baseUrl,
-                            model = model,
-                            maxTokens = maxTokens.takeIf { it > 0 } ?: 256,
-                            temperature = temperature.coerceIn(0.0, 2.0),
-                            priority = priority,
-                            enabledForAutoAnalysis = autoAnalysis,
-                            enabledForUserChat = userChat,
-                        )
-                    )
-                }) { Text(stringResource(R.string.ai_test_connection)) }
-                AccentButton(onClick = {
-                    onSave(
-                        AiProviderConfig(
-                            id = initial.id,
-                            enabled = enabled,
-                            apiKey = apiKey,
-                            baseUrl = baseUrl,
-                            model = model,
-                            maxTokens = maxTokens.takeIf { it > 0 } ?: 256,
-                            temperature = temperature.coerceIn(0.0, 2.0),
-                            priority = priority,
-                            enabledForAutoAnalysis = autoAnalysis,
-                            enabledForUserChat = userChat,
-                        )
-                    )
-                }) { Text(stringResource(R.string.save)) }
+                SubtleButton(
+                    onClick = { onTest(draft()) },
+                    disabled = !canTest,
+                ) { Text(stringResource(R.string.ai_test_connection)) }
+                AccentButton(
+                    onClick = { onSave(draft()) },
+                    disabled = !formValid,
+                ) { Text(stringResource(R.string.save)) }
             }
             Spacer(Modifier.height(8.dp))
             Text(

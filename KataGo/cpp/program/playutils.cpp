@@ -185,9 +185,11 @@ Loc PlayUtils::getGameInitializationMove(
   MiscNNInputParams nnInputParams;
   nnInputParams.drawEquivalentWinsForWhite = searcher->searchParams.drawEquivalentWinsForWhite;
   //Featurize for this bot's net the way that bot's own searches would, even if the game-level history
-  //carries a different pass-alive computation mode.
+  //carries different BoardHistoryModes.
   nnInputParams.passAliveSuicideRulesOverride =
     Search::resolveAlwaysComputePassAliveUnderSuicideRules(searcher->searchParams, nnEval) ? 1 : 0;
+  nnInputParams.excludeTerritoryAdjAtariOverride =
+    Search::resolveExcludeTerritoryAdjacentToAtari(searcher->searchParams, nnEval) ? 1 : 0;
   nnEval->evaluate(board,hist,pla,nnInputParams,buf,false,false);
   std::shared_ptr<NNOutput> nnOutput = std::move(buf.result);
 
@@ -282,11 +284,13 @@ void PlayUtils::playExtraBlack(
   if(!hist.isGameFinished) {
     NNResultBuf buf;
     bool botPassAliveMode = Search::resolveAlwaysComputePassAliveUnderSuicideRules(bot->searchParams, bot->nnEvaluator);
+    bool botExcludeTerritoryAdjAtari = Search::resolveExcludeTerritoryAdjacentToAtari(bot->searchParams, bot->nnEvaluator);
     for(int i = 0; i<numExtraBlack; i++) {
       MiscNNInputParams nnInputParams;
       nnInputParams.drawEquivalentWinsForWhite = bot->searchParams.drawEquivalentWinsForWhite;
       //Featurize the way this bot's own searches would, even if the passed history differs.
       nnInputParams.passAliveSuicideRulesOverride = botPassAliveMode ? 1 : 0;
+      nnInputParams.excludeTerritoryAdjAtariOverride = botExcludeTerritoryAdjAtari ? 1 : 0;
       bot->nnEvaluator->evaluate(board,hist,pla,nnInputParams,buf,false,false);
       std::shared_ptr<NNOutput> nnOutput = std::move(buf.result);
 
@@ -383,6 +387,7 @@ static SearchParams getNoiselessParams(const SearchParams& oldParams, int64_t nu
   newParams.rootNumSymmetriesToSample = 1;
   newParams.searchFactorAfterOnePass = 1.0;
   newParams.searchFactorAfterTwoPass = 1.0;
+  newParams.visitCapContempt = 0;
   if(newParams.numThreads > (numVisits+7)/8)
     newParams.numThreads = (int)((numVisits+7)/8);
   return newParams;
@@ -501,7 +506,7 @@ static double getNaiveEvenKomiHelper(
     lastShift = shift;
 
     //If the score and winrate would like to move in opposite directions, quit immediately.
-    if((shift > 0 && winLoss > 0) || (shift < 0 && lead < 0))
+    if((shift > 0 && winLoss > 0) || (shift < 0 && winLoss < 0))
       break;
 
     // cout << "Shifting by " << shift << endl;
@@ -705,6 +710,7 @@ vector<double> PlayUtils::computeOwnership(
   SearchParams newParams = getNoiselessParams(oldParams,numVisits);
   newParams.playoutDoublingAdvantagePla = C_EMPTY;
   newParams.playoutDoublingAdvantage = 0.0;
+  newParams.visitCapContempt = 0;
   //Make sure the search is always from a state where the game isn't believed to end with another pass
   newParams.conservativePass = true;
 
@@ -719,6 +725,34 @@ vector<double> PlayUtils::computeOwnership(
   bot->clearSearch();
 
   return ownerships;
+}
+
+bool PlayUtils::isGameNearEndByOwnership(
+  const Board& board,
+  const vector<double>& ownershipIfBlackFirst,
+  const vector<double>& ownershipIfWhiteFirst,
+  int nnXLen
+) {
+  int blackCountUnsettled = 0;
+  int whiteCountUnsettled = 0;
+  int blackWhiteVeryDifferent = 0;
+  for(int y = 0; y<board.y_size; y++) {
+    for(int x = 0; x<board.x_size; x++) {
+      int pos = NNPos::xyToPos(x,y,nnXLen);
+      if(std::fabs(ownershipIfBlackFirst[pos]) < 0.9)
+        blackCountUnsettled += 1;
+      if(std::fabs(ownershipIfWhiteFirst[pos]) < 0.9)
+        whiteCountUnsettled += 1;
+      if(std::fabs(ownershipIfBlackFirst[pos] - ownershipIfWhiteFirst[pos]) > 1.0)
+        blackWhiteVeryDifferent += 1;
+    }
+  }
+  //Each count must be less than 10% of the board plus 6 locations
+  const double maxCount = 0.10 * (board.x_size * board.y_size) + 6.0;
+  return
+    blackCountUnsettled < maxCount &&
+    whiteCountUnsettled < maxCount &&
+    blackWhiteVeryDifferent < maxCount;
 }
 
 //Tromp-taylor-like scoring, except recognizes pass-dead stones.
@@ -964,7 +998,8 @@ PlayUtils::BenchmarkResults PlayUtils::benchmarkSearchOnPositionsAndPrint(
   Board board;
   Player nextPla;
   BoardHistory hist;
-  sgf.setupInitialBoardAndHist(initialRules, board, nextPla, hist, Search::resolveAlwaysComputePassAliveUnderSuicideRules(params, nnEval));
+  const bool useBeganInEncorePhase = false;
+  sgf.setupInitialBoardAndHist(initialRules, board, nextPla, hist, Search::resolveHistoryModes(params, nnEval), useBeganInEncorePhase);
 
   int moveNum = 0;
 
@@ -1019,7 +1054,8 @@ void PlayUtils::printGenmoveLog(
   Loc moveLoc,
   double timeTaken,
   Player perspective,
-  bool logSearchInfoForChosenMove
+  bool logSearchInfoForChosenMove,
+  const PrintTreeOptions& treeOptions
 ) {
   const Board& board = search->getRootBoard();
   Board::printBoard(out, board, moveLoc, &(search->getRootHist().moveHistory));
@@ -1035,14 +1071,17 @@ void PlayUtils::printGenmoveLog(
     out << "PlayoutDoublingAdvantage: " << (
       search->getRootPla() == getOpp(search->getPlayoutDoublingAdvantagePla()) ?
       -search->searchParams.playoutDoublingAdvantage : search->searchParams.playoutDoublingAdvantage) << endl;
+  if(search->searchParams.visitCapContempt > 0)
+    out << "VisitCapContempt: " << search->searchParams.visitCapContempt
+        << " (capped player " << PlayerIO::playerToString(search->getVisitCappedPla()) << ")" << endl;
   out << "PV: ";
   search->printPV(out, search->rootNode, 25);
   out << "\n";
   out << "Tree:\n";
   if(logSearchInfoForChosenMove && moveLoc != Board::NULL_LOC)
-    search->printTree(out, search->rootNode, PrintTreeOptions().maxDepth(1).maxChildrenToShow(10).alsoBranch(board,{Location::toString(moveLoc,board)}),perspective);
+    search->printTree(out, search->rootNode, treeOptions.alsoBranch(board,{Location::toString(moveLoc,board)}),perspective);
   else
-    search->printTree(out, search->rootNode, PrintTreeOptions().maxDepth(1).maxChildrenToShow(10),perspective);
+    search->printTree(out, search->rootNode, treeOptions,perspective);
 }
 
 Rules PlayUtils::genRandomRules(Rand& rand) {
@@ -1079,7 +1118,7 @@ Loc PlayUtils::maybeCleanupBeforePass(
     cleanupBeforePass == enabled_t::True ? true :
     cleanupBeforePass == enabled_t::False ? false :
     (rules.friendlyPassOk == false && rules.scoringRule == Rules::SCORING_AREA);
-  if(doCleanupBeforePass && moveLoc == Board::PASS_LOC && hist.isFinalPhase() && !hist.hasButton) {
+  if(doCleanupBeforePass && moveLoc == Board::PASS_LOC && hist.isFinalPhase() && !hist.scoringState.hasButton) {
     const Board& board = bot->getRootBoard();
     const Color* safeArea = bot->getSearch()->rootSafeArea;
     testAssert(safeArea != NULL);
@@ -1126,7 +1165,7 @@ Loc PlayUtils::maybeFriendlyPass(
       moveLoc != Board::PASS_LOC &&
       rules.scoringRule == Rules::SCORING_AREA &&
       hist.isFinalPhase() &&
-      !hist.hasButton &&
+      !hist.scoringState.hasButton &&
       hist.passWouldEndPhase(board,pla) &&
       hist.moveHistory.size() > 0 &&
       hist.moveHistory[hist.moveHistory.size()-1].pla == getOpp(pla) &&
@@ -1195,6 +1234,7 @@ Loc PlayUtils::maybeFriendlyPass(
     SearchParams newParams = getNoiselessParams(oldParams,numVisits);
     newParams.playoutDoublingAdvantagePla = C_EMPTY;
     newParams.playoutDoublingAdvantage = 0.0;
+    newParams.visitCapContempt = 0;
     //Conservative pass makes sure we evaluate the opponent's turn as one in which the game is neither finished nor the opponent
     //will be able to end the game via passing.
     newParams.conservativePass = true;

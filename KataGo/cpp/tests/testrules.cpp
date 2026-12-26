@@ -131,7 +131,7 @@ void Tests::runRulesTests() {
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = true;
     rules.taxRule = Rules::TAX_NONE;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(1,1,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Location::getLoc(2,2,board.x_size), P_WHITE, __LINE__);
@@ -188,7 +188,7 @@ HASH: C5B7EC66E875EF237ADC456CEE8436EA
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = true;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(1,1,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Location::getLoc(2,2,board.x_size), P_WHITE, __LINE__);
@@ -314,7 +314,7 @@ oooo.o
       Board board(baseBoard);
       Rules rules(baseRules);
       rules.koRule = Rules::KO_SIMPLE;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       makeMoveAssertLegal(hist, board, Location::getLoc(5,1,board.x_size), P_BLACK, __LINE__);
       out << "After black ko capture:" << endl;
@@ -390,7 +390,7 @@ isResignation: 0
       Board board(baseBoard);
       Rules rules(baseRules);
       rules.koRule = Rules::KO_POSITIONAL;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       makeMoveAssertLegal(hist, board, Location::getLoc(5,1,board.x_size), P_BLACK, __LINE__);
       out << "After black ko capture:" << endl;
@@ -474,7 +474,7 @@ Illegal: (5,1) X
       Board board(baseBoard);
       Rules rules(baseRules);
       rules.koRule = Rules::KO_SITUATIONAL;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       makeMoveAssertLegal(hist, board, Location::getLoc(5,1,board.x_size), P_BLACK, __LINE__);
       out << "After black ko capture:" << endl;
@@ -550,7 +550,7 @@ Illegal: (0,0) X
       testAssert(suc);
       Rules rules(baseRules);
       rules.koRule = Rules::KO_SPIGHT;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       makeMoveAssertLegal(hist, board, Location::getLoc(5,1,board.x_size), P_BLACK, __LINE__);
       out << "After black ko capture:" << endl;
@@ -677,7 +677,7 @@ xx....
       Board board(baseBoard);
       Rules rules(baseRules);
       rules.koRule = koRulesToTest[i];
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       makeMoveAssertLegal(hist, board, Location::getLoc(4,0,board.x_size), P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -776,7 +776,7 @@ xoooxxoo
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_NONE;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(2,4,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Location::getLoc(4,4,board.x_size), P_WHITE, __LINE__);
@@ -815,7 +815,7 @@ ooooooo
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_NONE;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(3,1,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Location::getLoc(1,2,board.x_size), P_WHITE, __LINE__);
@@ -858,7 +858,7 @@ ooooooo
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_NONE;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(3,1,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Location::getLoc(1,2,board.x_size), P_WHITE, __LINE__);
@@ -889,7 +889,7 @@ ooooooo
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -936,7 +936,7 @@ Ko recap blocked at F5
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_WHITE,rules,0,false);
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -1004,7 +1004,7 @@ Ko recap blocked at D3
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_WHITE,rules,0,false);
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -1085,7 +1085,7 @@ HASH: 4F0DF41FC22ACBFAEBB9F5D2052C74DD
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_WHITE,rules,0,false);
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -1236,7 +1236,7 @@ x.oxxxx
       rules.komi = 0.5f;
       rules.multiStoneSuicideLegal = false;
       rules.taxRule = taxRules[whichTaxRule];
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
       makeMoveAssertLegal(hist, board, Location::getLoc(5,3,board.x_size), P_BLACK, __LINE__);
@@ -1305,7 +1305,7 @@ x.oxxxx
       rules.komi = 0.5f;
       rules.multiStoneSuicideLegal = false;
       rules.taxRule = taxRules[whichTaxRule];
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
       makeMoveAssertLegal(hist, board, Location::getLoc(5,3,board.x_size), P_BLACK, __LINE__);
@@ -1374,7 +1374,7 @@ x.oxxxx
       rules.komi = 0.5f;
       rules.multiStoneSuicideLegal = false;
       rules.taxRule = taxRules[whichTaxRule];
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
       makeMoveAssertLegal(hist, board, Location::getLoc(5,3,board.x_size), P_BLACK, __LINE__);
@@ -1446,7 +1446,7 @@ x.oxxxx
       rules.komi = 0.5f;
       rules.multiStoneSuicideLegal = false;
       rules.taxRule = taxRules[whichTaxRule];
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
       makeMoveAssertLegal(hist, board, Location::getLoc(5,3,board.x_size), P_BLACK, __LINE__);
@@ -1520,7 +1520,7 @@ o.xoo.x
       rules.komi = -0.5f;
       rules.multiStoneSuicideLegal = false;
       rules.taxRule = taxRules[whichTaxRule];
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
       makeMoveAssertLegal(hist, board, Location::getLoc(6,5,board.x_size), P_WHITE, __LINE__);
@@ -1590,7 +1590,7 @@ o.xoo.x
       rules.komi = -0.5f;
       rules.multiStoneSuicideLegal = false;
       rules.taxRule = taxRules[whichTaxRule];
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -1644,6 +1644,106 @@ Score: 8.5
     expect(name,out,expected);
   }
 
+  //Same as the two "Fill seki liberties" tests above but with excludeTerritoryAdjacentToAtari on
+  //(rules version 3 scoring) - only TAX_NONE differs from those tests, so only it is run.
+  {
+    const char* name = "Fill seki liberties in main phase (v3 excludeTerritoryAdjacentToAtari)";
+    Board board = Board::parseBoard(7,7,R"%%(
+...oxx.
+oooox.x
+xxxxoxx
+o.xoooo
+.oxox.o
+oxxo.x.
+o.xoo.x
+)%%");
+    Rules rules;
+    rules.koRule = Rules::KO_POSITIONAL;
+    rules.scoringRule = Rules::SCORING_TERRITORY;
+    rules.komi = -0.5f;
+    rules.multiStoneSuicideLegal = false;
+    rules.taxRule = Rules::TAX_NONE;
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,true));
+
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(6,5,board.x_size), P_WHITE, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(5,6,board.x_size), P_BLACK, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(0,4,board.x_size), P_WHITE, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(6,0,board.x_size), P_BLACK, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(1,0,board.x_size), P_WHITE, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(4,5,board.x_size), P_BLACK, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(5,4,board.x_size), P_WHITE, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    string expected = R"%%(
+Score: 1.5
+Score: 1.5
+Score: 1.5
+Score: 0.5
+Score: 2.5
+Score: 1.5
+Score: 1.5
+Score: 11.5
+)%%";
+    expect(name,out,expected);
+  }
+
+  {
+    const char* name = "Fill seki liberties in encore 2 (v3 excludeTerritoryAdjacentToAtari)";
+    Board board = Board::parseBoard(7,7,R"%%(
+...oxx.
+oooox.x
+xxxxoxx
+o.xoooo
+.oxox.o
+oxxo.x.
+o.xoo.x
+)%%");
+    Rules rules;
+    rules.koRule = Rules::KO_POSITIONAL;
+    rules.scoringRule = Rules::SCORING_TERRITORY;
+    rules.komi = -0.5f;
+    rules.multiStoneSuicideLegal = false;
+    rules.taxRule = Rules::TAX_NONE;
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,true));
+
+    makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
+    makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
+    makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
+    makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(6,5,board.x_size), P_WHITE, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(5,6,board.x_size), P_BLACK, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(0,4,board.x_size), P_WHITE, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(6,0,board.x_size), P_BLACK, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(1,0,board.x_size), P_WHITE, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(4,5,board.x_size), P_BLACK, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    makeMoveAssertLegal(hist, board, Location::getLoc(5,4,board.x_size), P_WHITE, __LINE__);
+    out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
+    string expected = R"%%(
+Score: 1.5
+Score: 1.5
+Score: 1.5
+Score: 0.5
+Score: 2.5
+Score: 2.5
+Score: 2.5
+Score: 12.5
+)%%";
+    expect(name,out,expected);
+  }
+
   {
     const char* name = "Area scoring with button";
 
@@ -1665,7 +1765,7 @@ Score: 8.5
       rules.multiStoneSuicideLegal = false;
       rules.komi = 2.5f;
       rules.hasButton = buttonRule[whichRule];
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
       out << "Score: " << finalScoreIfGameEndedNow(hist,board) << endl;
       makeMoveAssertLegal(hist, board, Location::getLoc(3,4,board.x_size), P_BLACK, __LINE__);
@@ -1728,7 +1828,7 @@ Score: -3
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
     Hash128 hasha;
     Hash128 hashb;
     Hash128 hashc;
@@ -1880,7 +1980,7 @@ ooo....
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = true;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_WHITE,rules,0,false);
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -2004,7 +2104,7 @@ oo.....
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = true;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -2050,7 +2150,7 @@ xxxxxxx
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_NONE;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -2109,7 +2209,7 @@ xxxo...oo
     {
       rules.scoringRule = Rules::SCORING_AREA;
       rules.taxRule = Rules::TAX_NONE;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       testAssert(hist.isGameFinished == true);
@@ -2118,7 +2218,7 @@ xxxo...oo
     {
       rules.scoringRule = Rules::SCORING_AREA;
       rules.taxRule = Rules::TAX_SEKI;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       testAssert(hist.isGameFinished == true);
@@ -2127,7 +2227,7 @@ xxxo...oo
     {
       rules.scoringRule = Rules::SCORING_AREA;
       rules.taxRule = Rules::TAX_ALL;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       testAssert(hist.isGameFinished == true);
@@ -2136,7 +2236,7 @@ xxxo...oo
     {
       rules.scoringRule = Rules::SCORING_TERRITORY;
       rules.taxRule = Rules::TAX_NONE;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -2149,7 +2249,7 @@ xxxo...oo
     {
       rules.scoringRule = Rules::SCORING_TERRITORY;
       rules.taxRule = Rules::TAX_SEKI;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -2162,7 +2262,7 @@ xxxo...oo
     {
       rules.scoringRule = Rules::SCORING_TERRITORY;
       rules.taxRule = Rules::TAX_ALL;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -2223,7 +2323,7 @@ xxxoxxxoo
     {
       rules.scoringRule = Rules::SCORING_AREA;
       rules.taxRule = Rules::TAX_NONE;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       testAssert(hist.isGameFinished == true);
@@ -2232,7 +2332,7 @@ xxxoxxxoo
     {
       rules.scoringRule = Rules::SCORING_AREA;
       rules.taxRule = Rules::TAX_SEKI;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       testAssert(hist.isGameFinished == true);
@@ -2241,7 +2341,7 @@ xxxoxxxoo
     {
       rules.scoringRule = Rules::SCORING_AREA;
       rules.taxRule = Rules::TAX_ALL;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       testAssert(hist.isGameFinished == true);
@@ -2250,7 +2350,7 @@ xxxoxxxoo
     {
       rules.scoringRule = Rules::SCORING_TERRITORY;
       rules.taxRule = Rules::TAX_NONE;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -2263,7 +2363,7 @@ xxxoxxxoo
     {
       rules.scoringRule = Rules::SCORING_TERRITORY;
       rules.taxRule = Rules::TAX_SEKI;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -2276,7 +2376,7 @@ xxxoxxxoo
     {
       rules.scoringRule = Rules::SCORING_TERRITORY;
       rules.taxRule = Rules::TAX_ALL;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -2331,7 +2431,7 @@ xxo
     rules.taxRule = Rules::TAX_NONE;
 
     {
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
       hist.printDebugInfo(out,board);
@@ -2350,7 +2450,7 @@ xxo
     {
       out << "-----------------------" << endl;
       out << "Preventing encore" << endl;
-      BoardHistory hist(board,P_BLACK,rules,0,false);
+      BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__, true);
       makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__, true);
       hist.printDebugInfo(out,board);
@@ -2594,7 +2694,7 @@ Last moves pass pass pass pass
         out << " ";
         for(int y = 0; y<board.y_size; y++)
           for(int x = 0; x<board.x_size; x++)
-            out << (int)(hist.secondEncoreStartColors[Location::getLoc(x,y,board.x_size)]);
+            out << (int)(hist.scoringState.secondEncoreStartColors[Location::getLoc(x,y,board.x_size)]);
 
         out << endl;
 
@@ -2608,7 +2708,7 @@ Last moves pass pass pass pass
         makeMoveAssertLegal(hist, board, move, nextPla, __LINE__);
         nextPla = getOpp(nextPla);
       }
-      out << "White bonus score " << hist.whiteBonusScore << endl;
+      out << "White bonus score " << hist.scoringState.whiteBonusScore << endl;
       printGameResult(out,hist);
     };
 
@@ -2625,9 +2725,9 @@ Last moves pass pass pass pass
     rules.komi = 0.5f;
     rules.taxRule = Rules::TAX_SEKI;
     rules.multiStoneSuicideLegal = false;
-    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,false),P_BLACK,true);
+    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,true);
     rules.multiStoneSuicideLegal = true;
-    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,false),P_BLACK,true);
+    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,true);
     expected = R"%%(
 5 .... NPX PS0 E0  0000 0000
 4 ..X. NPO PS0 E0  0000 0000
@@ -2769,11 +2869,11 @@ isResignation: 0
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_NONE;
-    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,false),P_BLACK,false);
-    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,false),P_BLACK,false);
+    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,false);
+    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,false);
     rules.multiStoneSuicideLegal = true;
-    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,false),P_BLACK,false);
-    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,false),P_BLACK,false);
+    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,false);
+    stressTest(emptyBoard22,BoardHistory(emptyBoard22,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,false);
     expected = R"%%(
 5 .... NPX PS0 E0  0000 0000
 4 X... NPO PS0 E0  0000 0000
@@ -2846,7 +2946,7 @@ isResignation: 0
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    stressTest(koBoard71,BoardHistory(koBoard71,P_BLACK,rules,0,false),P_BLACK,true);
+    stressTest(koBoard71,BoardHistory(koBoard71,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,true);
 
     expected = R"%%(
 3 .O.OX.O NPX PS0 E0  0000000 0000000
@@ -3028,7 +3128,7 @@ isResignation: 0
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,false),P_BLACK,true);
+    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,true);
     expected = R"%%(
 5 .... NPX PS0 E0  0000 0000
 3 .X.. NPO PS0 E0  0000 0000
@@ -3080,7 +3180,7 @@ isResignation: 0
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,false),P_BLACK,true);
+    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,true);
     expected = R"%%(
 5 .... NPX PS0 E0  0000 0000
 4 X... NPO PS0 E0  0000 0000
@@ -3122,7 +3222,7 @@ isResignation: 0
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_NONE;
-    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,false),P_BLACK,true);
+    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,true);
 
     expected = R"%%(
 5 .... NPX PS0 E0  0000 0000
@@ -3172,7 +3272,7 @@ isResignation: 0
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_NONE;
-    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,false),P_BLACK,true);
+    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,true);
     expected = R"%%(
 5 .... NPX PS0 E0  0000 0000
 3 .X.. NPO PS0 E0  0000 0000
@@ -3203,7 +3303,7 @@ isResignation: 0
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_NONE;
-    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,false),P_BLACK,true);
+    stressTest(koBoard41,BoardHistory(koBoard41,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,true);
     expected = R"%%(
 5 .... NPX PS0 E0  0000 0000
 4 ...X NPO PS0 E0  0000 0000
@@ -3233,7 +3333,7 @@ isResignation: 0
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
     baseRand.init("123");
-    stressTest(koBoard71,BoardHistory(koBoard71,P_BLACK,rules,0,false),P_BLACK,false);
+    stressTest(koBoard71,BoardHistory(koBoard71,P_BLACK,rules,0,BoardHistoryModes(false,false)),P_BLACK,false);
     expected = R"%%(
 3 .O.OX.O NPX PS0 E0  0000000 0000000
 4 .O.OXX. NPO PS0 E0  0000000 0000000
@@ -3287,8 +3387,8 @@ isResignation: 0
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = true;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
-    BoardHistory hist2(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
+    BoardHistory hist2(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     auto compareHists = [&]() {
       out << hist.moveHistory.size() << " " << hist2.moveHistory.size() << endl;
@@ -3324,14 +3424,14 @@ isResignation: 0
 
       for(int y = 0; y<board.y_size; y++)
         for(int x = 0; x<board.x_size; x++)
-          out << (int)(hist.secondEncoreStartColors[Location::getLoc(x,y,board.x_size)]);
+          out << (int)(hist.scoringState.secondEncoreStartColors[Location::getLoc(x,y,board.x_size)]);
       out << endl;
       for(int y = 0; y<board.y_size; y++)
         for(int x = 0; x<board.x_size; x++)
-          out << (int)(hist2.secondEncoreStartColors[Location::getLoc(x,y,board.x_size)]);
+          out << (int)(hist2.scoringState.secondEncoreStartColors[Location::getLoc(x,y,board.x_size)]);
       out << endl;
 
-      out << hist.whiteBonusScore << " " << hist2.whiteBonusScore << endl;
+      out << hist.scoringState.whiteBonusScore << " " << hist2.scoringState.whiteBonusScore << endl;
       out << hist.isGameFinished << " " << hist2.isGameFinished << endl;
       out << (int)hist.winner << " " << (int)hist2.winner << endl;
       out << hist.finalWhiteMinusBlackScore << " " << hist2.finalWhiteMinusBlackScore << endl;
@@ -3428,7 +3528,7 @@ XXXOO.OOO
     rules.komi = 0.5f;
     rules.multiStoneSuicideLegal = false;
     rules.taxRule = Rules::TAX_SEKI;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -3469,7 +3569,7 @@ HASH: 5C26A060FA78FD93FFF559C72BD7C6A4
     int turnIdxToSetup = (int)sgf->moves.size();
     Rules initialRules = sgf->getRulesOrFailAllowUnspecified(Rules());
 
-    sgf->setupBoardAndHistAssumeLegal(initialRules, board, nextPla, hist, turnIdxToSetup, false);
+    sgf->setupBoardAndHistAssumeLegal(initialRules, board, nextPla, hist, turnIdxToSetup,BoardHistoryModes(false,false));
     string expected = R"%%(
 HASH: EB867913318513FD9DE98EDE86AE8CE0
    A B C D E F G H J K L M
@@ -3548,7 +3648,7 @@ xoxx.
     rules.multiStoneSuicideLegal = false;
     rules.komi = 0.0f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(2,2,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -3587,7 +3687,7 @@ xoxx.
     rules.multiStoneSuicideLegal = false;
     rules.komi = 0.5f;
     rules.hasButton = true;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(2,2,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -3632,7 +3732,7 @@ xoxx.
     rules.multiStoneSuicideLegal = false;
     rules.komi = 0.0f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(4,3,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Location::getLoc(4,5,board.x_size), P_WHITE, __LINE__);
@@ -3665,7 +3765,7 @@ xoxx.
     rules.multiStoneSuicideLegal = false;
     rules.komi = 0.5f;
     rules.hasButton = true;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(4,3,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Location::getLoc(4,5,board.x_size), P_WHITE, __LINE__);
@@ -3706,7 +3806,7 @@ xoxx.
     rules.multiStoneSuicideLegal = false;
     rules.komi = 0.5f;
     rules.hasButton = true;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Location::getLoc(2,2,board.x_size), P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -3745,7 +3845,7 @@ Illegal: (4,3) X
     rules.multiStoneSuicideLegal = false;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_WHITE,rules,0,false);
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -3860,7 +3960,7 @@ Last moves pass pass pass J6 H9 H9 J6
     rules.multiStoneSuicideLegal = false;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_WHITE,rules,0,false);
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -3975,7 +4075,7 @@ Last moves pass pass pass J6 H9 H9 J7
     rules.multiStoneSuicideLegal = false;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_WHITE,rules,0,false);
+    BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
@@ -4134,7 +4234,7 @@ Illegal: (8,3) X
     rules.multiStoneSuicideLegal = true;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -4307,7 +4407,7 @@ Last moves pass pass H7 G9 J6 H8 G8 J7
     rules.multiStoneSuicideLegal = true;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -4645,7 +4745,7 @@ Last moves pass pass H7 G9 J6 H8 H8 J6 G8 J7 F9 H7 F9 H8 H7 pass
     rules.multiStoneSuicideLegal = true;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -4784,7 +4884,7 @@ Last moves pass pass pass pass H7 G9 J6 H8 H8
     rules.multiStoneSuicideLegal = true;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -5011,7 +5111,7 @@ Last moves pass pass H7 G9 J6 H8 G8 H7 G8 J7 F9
     rules.multiStoneSuicideLegal = true;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -5143,7 +5243,7 @@ Last moves pass pass pass pass H7 G9 F9 H8
     rules.multiStoneSuicideLegal = true;
     rules.komi = 6.5f;
     rules.hasButton = false;
-    BoardHistory hist(board,P_BLACK,rules,0,false);
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
 
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_BLACK, __LINE__);
     makeMoveAssertLegal(hist, board, Board::PASS_LOC, P_WHITE, __LINE__);
@@ -5283,10 +5383,14 @@ Last moves pass pass pass pass H7 G9 F9 H7
       for(int j = 0; j<rules.size(); j++) {
         Player nextPla = P_BLACK;
         Board board = boards[i];
-        BoardHistory hist(board,nextPla,rules[j],0,false);
+        BoardHistory hist(board,nextPla,rules[j],0,BoardHistoryModes(false,false));
         Board board2 = boards[i];
-        BoardHistory hist2(board2,nextPla,rules[j],0,false);
+        BoardHistory hist2(board2,nextPla,rules[j],0,BoardHistoryModes(false,false));
         KoHashTable* table = new KoHashTable();
+        //Updating a table after every move must give exactly what a full recompute gives.
+        KoHashTable* updatedTable = new KoHashTable();
+        updatedTable->recompute(hist2);
+        KoHashTable* recomputedTable = new KoHashTable();
 
         Rand rand(baseRand.nextUInt64());
         int k;
@@ -5323,6 +5427,12 @@ Last moves pass pass pass pass H7 G9 F9 H7
           makeMoveAssertLegal(hist2, board2, move, nextPla, __LINE__, table);
           nextPla = getOpp(nextPla);
 
+          updatedTable->updateAfterMove(hist2);
+          recomputedTable->recompute(hist2);
+          testAssert(updatedTable->firstTurnIdxWithKoHistory == recomputedTable->firstTurnIdxWithKoHistory);
+          testAssert(updatedTable->koHashHistorySortedByLowBits == recomputedTable->koHashHistorySortedByLowBits);
+          testAssert(std::equal(updatedTable->idxTable, updatedTable->idxTable + KoHashTable::TABLE_SIZE, recomputedTable->idxTable));
+
           bool justRecomputed = false;
           if(rand.nextBool(0.10)) {
             table->recompute(hist2);
@@ -5344,6 +5454,8 @@ Last moves pass pass pass pass H7 G9 F9 H7
           }
         }
         delete table;
+        delete updatedTable;
+        delete recomputedTable;
       }
     }
   }
@@ -5403,6 +5515,47 @@ Last moves pass pass pass pass H7 G9 F9 H7
 koPOSITIONALscoreAREAtaxALLsui1komi23
 )%%";
     expect(name,out,expected);
+  }
+
+  {
+    //Komi in rules strings is validated the same way in both the json and the legacy formats
+    Rules parsed;
+    testAssert(Rules::tryParseRules("koPOSITIONALscoreAREAtaxNONEsui1komi7.5",parsed) && parsed.komi == 7.5f);
+    testAssert(Rules::tryParseRules("koPOSITIONALscoreAREAtaxNONEsui1komi-400",parsed) && parsed.komi == -400.0f);
+    testAssert(!Rules::tryParseRules("koPOSITIONALscoreAREAtaxNONEsui1komi7.3",parsed));
+    testAssert(!Rules::tryParseRules("koPOSITIONALscoreAREAtaxNONEsui1komi400.5",parsed));
+    testAssert(!Rules::tryParseRules("koPOSITIONALscoreAREAtaxNONEsui1komi9999",parsed));
+    testAssert(!Rules::tryParseRules("koPOSITIONALscoreAREAtaxNONEsui1komiinf",parsed));
+    testAssert(!Rules::tryParseRules("koPOSITIONALscoreAREAtaxNONEsui1kominan",parsed));
+    testAssert(!Rules::tryParseRules("{\"komi\":7.3}",parsed));
+  }
+
+  {
+    //Reusing a history that was in a cleanup phase for a new game with a button must give it the button
+    Board board(9,9);
+    BoardHistory hist(board,P_BLACK,Rules::parseRules("japanese"),2,BoardHistoryModes(false,false));
+    testAssert(hist.encorePhase == 2);
+    Rules buttonRules = Rules::parseRules("aga-button");
+    hist.clear(board,P_BLACK,buttonRules,0);
+    BoardHistory fresh(board,P_BLACK,buttonRules,0,BoardHistoryModes(false,false));
+    testAssert(hist.scoringState.hasButton);
+    testAssert(hist.scoringState.hasButton == fresh.scoringState.hasButton);
+    testAssert(
+      BoardHistory::getSituationRulesAndKoHash(board,hist,P_BLACK,0.5) ==
+      BoardHistory::getSituationRulesAndKoHash(board,fresh,P_BLACK,0.5)
+    );
+  }
+
+  {
+    //Tolerant moves still require the mover to be black or white
+    Board board(9,9);
+    BoardHistory hist(board,P_BLACK,Rules::parseRules("japanese"),0,BoardHistoryModes(false,false));
+    Loc loc = Location::getLoc(2,2,9);
+    testAssert(!hist.makeBoardMoveTolerant(board,loc,C_EMPTY));
+    testAssert(!hist.makeBoardMoveTolerant(board,loc,C_EMPTY,false));
+    testAssert(hist.moveHistory.size() == 0);
+    testAssert(hist.makeBoardMoveTolerant(board,loc,P_WHITE,false));
+    testAssert(hist.moveHistory.size() == 1);
   }
 
 }

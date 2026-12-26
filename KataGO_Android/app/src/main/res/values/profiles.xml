@@ -1,0 +1,11 @@
+<resources>
+    <string name="profile_title">Player profiles</string>
+    <string name="profile_human">Your display name</string>
+    <string name="profile_ai">AI display name</string>
+    <string name="profile_choose">Choose avatar</string>
+    <string name="profile_remove">Remove avatar</string>
+    <string name="profile_reset_name">Reset name</string>
+    <string name="profile_crop_avatar">Crop avatar</string>
+    <string name="profile_crop_background">Crop background</string>
+    <string name="profile_image_error">Could not open or save this image. Try another image or check available storage.</string>
+</resources>

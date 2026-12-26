@@ -377,6 +377,94 @@ TEST_F(WithCommandQueue, ProgramBinaryExecutable) {
     ASSERT_EQ(result[3], 3);
 }
 
+TEST_F(WithCommandQueue, ProgramBinaryPreservedBuildOptions) {
+    static const char* sourceA = R"(
+      extern void bar(global uint *dst, global uint *src);
+
+      kernel void foo(global uint *dst, global uint *src) {
+        bar(dst, src);
+      }
+    )";
+    static const char* sourceB = R"(
+      void bar(global uint *dst, global uint *src) {
+        int gid = get_global_id(0);
+        dst[gid] = src[gid];
+      }
+    )";
+
+    auto programA = CreateProgram(sourceA);
+    CompileProgram(programA,
+                   "-cl-fast-relaxed-math -cl-opt-disable -cl-std=CL1.2");
+    auto binaryA = GetProgramBinary(programA);
+    auto reloaded_programA = CreateProgramWithBinary(binaryA);
+    auto optsA = GetProgramBuildOptions(reloaded_programA);
+    EXPECT_TRUE(optsA.find("-cl-fast-relaxed-math") != std::string::npos);
+    EXPECT_TRUE(optsA.find("-cl-opt-disable") != std::string::npos);
+    EXPECT_TRUE(optsA.find("-cl-std=CL1.2") != std::string::npos);
+
+    auto programB = CreateProgram(sourceB);
+    CompileProgram(programB,
+                   "-cl-fast-relaxed-math -cl-kernel-arg-info -cl-std=CL2.0");
+    auto binaryB = GetProgramBinary(programB);
+    auto reloaded_programB = CreateProgramWithBinary(binaryB);
+    auto optsB = GetProgramBuildOptions(reloaded_programB);
+    EXPECT_TRUE(optsB.find("-cl-fast-relaxed-math") != std::string::npos);
+    EXPECT_TRUE(optsB.find("-cl-kernel-arg-info") != std::string::npos);
+    EXPECT_TRUE(optsB.find("-cl-std=CL2.0") != std::string::npos);
+
+    cl_program program_list[2] = {reloaded_programA, reloaded_programB};
+    auto linked_program = LinkProgram(2, program_list);
+
+    auto linked_opts = GetProgramBuildOptions(linked_program);
+    EXPECT_TRUE(linked_opts.find("-cl-fast-relaxed-math") != std::string::npos);
+    EXPECT_TRUE(linked_opts.find("-cl-opt-disable") != std::string::npos);
+    EXPECT_TRUE(linked_opts.find("-cl-kernel-arg-info") != std::string::npos);
+    EXPECT_TRUE(linked_opts.find("-cl-std=CL2.0") != std::string::npos);
+
+    auto linked_binary = GetProgramBinary(linked_program);
+    auto reloaded_linked_program = CreateProgramWithBinary(linked_binary);
+    BuildProgram(reloaded_linked_program);
+
+    const size_t gws = 4;
+    const size_t buffer_size = gws * sizeof(cl_uint);
+    cl_uint source[gws] = {10, 20, 30, 40};
+    cl_uint result[gws] = {0};
+    auto buffer_src = CreateBuffer(CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+                                   buffer_size, source);
+    auto buffer_dst = CreateBuffer(CL_MEM_WRITE_ONLY, buffer_size);
+    auto kernel = CreateKernel(reloaded_linked_program, "foo");
+    SetKernelArg(kernel, 0, buffer_dst);
+    SetKernelArg(kernel, 1, buffer_src);
+
+    EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, nullptr);
+    EnqueueReadBuffer(buffer_dst, CL_BLOCKING, 0, buffer_size, result);
+
+    EXPECT_EQ(result[0], source[0]);
+    EXPECT_EQ(result[1], source[1]);
+    EXPECT_EQ(result[2], source[2]);
+    EXPECT_EQ(result[3], source[3]);
+}
+
+TEST_F(WithContext, ProgramBinaryMergeBuildOptionsDropped) {
+    static const char* sourceA = "void kernel foo() {}";
+    static const char* sourceB = "void kernel bar() {}";
+
+    auto programA = CreateProgram(sourceA);
+    CompileProgram(programA,
+                   "-cl-fast-relaxed-math -cl-opt-disable -cl-std=CL1.1");
+
+    auto programB = CreateProgram(sourceB);
+    CompileProgram(programB, "-cl-opt-disable -cl-std=CL1.2");
+
+    cl_program program_list[2] = {programA, programB};
+    auto linked_program = LinkProgram(2, program_list, "-create-library");
+
+    auto linked_opts = GetProgramBuildOptions(linked_program);
+    EXPECT_TRUE(linked_opts.find("-cl-fast-relaxed-math") == std::string::npos);
+    EXPECT_TRUE(linked_opts.find("-cl-opt-disable") != std::string::npos);
+    EXPECT_TRUE(linked_opts.find("-cl-std=CL1.2") != std::string::npos);
+}
+
 TEST_F(WithCommandQueue, LinkPrograms) {
     static const char* sourceA = R"(
       extern void bar(global uint *dst, global uint *src);
@@ -498,3 +586,232 @@ TEST_F(WithContext, UnsupportedCapabilities) {
                 std::string::npos);
 }
 #endif
+
+TEST_F(WithCommandQueue, RebuildProgramWithDifferentDefines) {
+    static const char* source = R"(
+        kernel void test(global uint *output) {
+            output[0] = MACRO;
+        }
+    )";
+
+    auto program = CreateProgram(source);
+
+    // Build first time with MACRO=1
+    BuildProgram(program, "-DMACRO=1");
+    auto kernel = CreateKernel(program, "test");
+    auto buffer = CreateBuffer(CL_MEM_WRITE_ONLY, sizeof(cl_uint));
+    SetKernelArg(kernel, 0, buffer);
+
+    size_t gws = 1;
+    EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, nullptr);
+    cl_uint result = 0;
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 1);
+
+    // Rebuild second time with MACRO=2
+    // We must release the kernel before rebuild, otherwise it fails with
+    // CL_INVALID_OPERATION
+    clReleaseKernel(kernel.release());
+    BuildProgram(program, "-DMACRO=2");
+
+    // Re-create kernel and set args again
+    auto kernel2 = CreateKernel(program, "test");
+    SetKernelArg(kernel2, 0, buffer);
+
+    EnqueueNDRangeKernel(kernel2, 1, nullptr, &gws, nullptr);
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 2);
+}
+
+TEST_F(WithCommandQueue, RebuildProgramWithAttachedKernelsFails) {
+    static const char* source = R"(
+        kernel void test(global uint *output) {
+            output[0] = 1;
+        }
+    )";
+
+    auto program = CreateProgram(source);
+    BuildProgram(program);
+    auto kernel = CreateKernel(program, "test");
+
+    // Rebuild while kernel is still alive
+    cl_int err =
+        clBuildProgram(program, 1, &gDevice, nullptr, nullptr, nullptr);
+    EXPECT_EQ(err, CL_INVALID_OPERATION);
+}
+
+TEST_F(WithCommandQueue, RebuildProgramAfterFailedKernelCreation) {
+    static const char* source = R"(
+        kernel void test(global uint *output) {
+            output[0] = 42;
+        }
+    )";
+
+    auto program = CreateProgram(source);
+    BuildProgram(program);
+
+    cl_int err;
+    auto invalid_kernel = clCreateKernel(program, "non_existent", &err);
+    EXPECT_EQ(err, CL_INVALID_KERNEL_NAME);
+    EXPECT_EQ(invalid_kernel, nullptr);
+
+    // Rebuild should succeed because no valid kernel objects are attached
+    BuildProgram(program);
+
+    auto kernel = CreateKernel(program, "test");
+    auto buffer = CreateBuffer(CL_MEM_WRITE_ONLY, sizeof(cl_uint));
+    SetKernelArg(kernel, 0, buffer);
+
+    size_t gws = 1;
+    EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, nullptr);
+    cl_uint result = 0;
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 42);
+}
+
+TEST_F(WithCommandQueue, RebuildProgramResetOptions) {
+    static const char* source = R"(
+        kernel void test(global uint *output) {
+#ifdef MACRO
+            output[0] = MACRO;
+#else
+            output[0] = 0;
+#endif
+        }
+    )";
+
+    auto program = CreateProgram(source);
+
+    // Build first time with MACRO=5
+    BuildProgram(program, "-DMACRO=5");
+    auto kernel = CreateKernel(program, "test");
+    auto buffer = CreateBuffer(CL_MEM_WRITE_ONLY, sizeof(cl_uint));
+    SetKernelArg(kernel, 0, buffer);
+
+    size_t gws = 1;
+    EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, nullptr);
+    cl_uint result = 0;
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 5);
+
+    // Release kernel and rebuild with options = nullptr
+    clReleaseKernel(kernel.release());
+    BuildProgram(program, nullptr);
+
+    auto kernel2 = CreateKernel(program, "test");
+    SetKernelArg(kernel2, 0, buffer);
+
+    EnqueueNDRangeKernel(kernel2, 1, nullptr, &gws, nullptr);
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 0);
+}
+
+TEST_F(WithCommandQueue, RebuildBinaryProgram) {
+    static const char* source = R"(
+        kernel void test(global uint *output) {
+            output[0] = 7;
+        }
+    )";
+
+    auto program = CreateAndBuildProgram(source);
+    auto binary = GetProgramBinary(program);
+
+    auto binary_program = CreateProgramWithBinary(binary);
+
+    // Build first time
+    BuildProgram(binary_program);
+    auto kernel = CreateKernel(binary_program, "test");
+    auto buffer = CreateBuffer(CL_MEM_WRITE_ONLY, sizeof(cl_uint));
+    SetKernelArg(kernel, 0, buffer);
+
+    size_t gws = 1;
+    EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, nullptr);
+    cl_uint result = 0;
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 7);
+
+    // Release kernel and rebuild second time
+    clReleaseKernel(kernel.release());
+    BuildProgram(binary_program);
+
+    auto kernel2 = CreateKernel(binary_program, "test");
+    SetKernelArg(kernel2, 0, buffer);
+
+    EnqueueNDRangeKernel(kernel2, 1, nullptr, &gws, nullptr);
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 7);
+}
+
+TEST_F(WithContext, CompileProgramWithAttachedKernelsFails) {
+    static const char* source = R"(
+        kernel void test() {}
+    )";
+
+    auto program = CreateProgram(source);
+    BuildProgram(program);
+    auto kernel = CreateKernel(program, "test");
+
+    // Compile while kernel is still alive
+    cl_int err = clCompileProgram(program, 1, &gDevice, nullptr, 0, nullptr,
+                                  nullptr, nullptr, nullptr);
+    EXPECT_EQ(err, CL_INVALID_OPERATION);
+}
+
+TEST_F(WithCommandQueue, RebuildILProgram) {
+    REQUIRE_EXTENSION("cl_khr_il_program");
+
+    cl_uint address_bits = 0;
+    GetDeviceInfo(CL_DEVICE_ADDRESS_BITS, sizeof(address_bits), &address_bits,
+                  nullptr);
+    std::string addressing_model =
+        (address_bits == 64) ? "Physical64" : "Physical32";
+    // kernel void write_kernel(global uint* out) { *out = 42; }
+    std::string spirv = R"(
+               OpCapability Addresses
+               OpCapability Kernel
+               OpMemoryModel )" +
+                        addressing_model + R"( OpenCL
+               OpEntryPoint Kernel %1 "write_kernel"
+       %uint = OpTypeInt 32 0
+    %uint_42 = OpConstant %uint 42
+       %void = OpTypeVoid
+%_ptr_CrossWorkgroup_uint = OpTypePointer CrossWorkgroup %uint
+          %6 = OpTypeFunction %void %_ptr_CrossWorkgroup_uint
+          %1 = OpFunction %void None %6
+          %7 = OpFunctionParameter %_ptr_CrossWorkgroup_uint
+          %8 = OpLabel
+               OpStore %7 %uint_42 Aligned 4
+               OpReturn
+               OpFunctionEnd
+    )";
+
+    auto program = CreateProgramWithIL(spirv);
+
+    // Build first time
+    BuildProgram(program);
+    EXPECT_TRUE(GetProgramSource(program).empty());
+
+    auto kernel = CreateKernel(program, "write_kernel");
+    auto buffer = CreateBuffer(CL_MEM_WRITE_ONLY, sizeof(cl_uint));
+    SetKernelArg(kernel, 0, buffer);
+
+    size_t gws = 1;
+    EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, nullptr);
+    cl_uint result = 0;
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 42u);
+
+    // Release kernel and rebuild second time
+    clReleaseKernel(kernel.release());
+    BuildProgram(program);
+    EXPECT_TRUE(GetProgramSource(program).empty());
+
+    auto kernel2 = CreateKernel(program, "write_kernel");
+    SetKernelArg(kernel2, 0, buffer);
+
+    result = 0;
+    EnqueueWriteBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EnqueueNDRangeKernel(kernel2, 1, nullptr, &gws, nullptr);
+    EnqueueReadBuffer(buffer, CL_BLOCKING, 0, sizeof(cl_uint), &result);
+    EXPECT_EQ(result, 42u);
+}

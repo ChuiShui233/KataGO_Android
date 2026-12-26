@@ -8,9 +8,73 @@
 
 struct KoHashTable;
 
+//Bundles the flags that control how certain computations are performed.
+//These exist to support migrations of KataGo's rules implementation - each mode selects between a
+//legacy behavior (false) and a new behavior (true), with neural nets declaring which behavior they
+//were trained with.
+//They are PRESERVED by BoardHistory::clear() - they apply to the whole session of usage of a history
+//object rather than being per-game state.
+//Use BoardHistoryModes() for plain all-legacy behavior, or an appropriately resolved value
+//(e.g. from Search::resolveHistoryModes or a governing history/book/game).
+struct BoardHistoryModes {
+  //If true, all computations of pass-alive area (for game-ending, final scoring, and nn features)
+  //are performed as if multi-stone suicide were legal, regardless of rules.multiStoneSuicideLegal.
+  //Actual move legality is NOT affected.
+  bool alwaysComputePassAliveUnderSuicideRules;
+
+  //If true, under territory scoring with TaxRule NONE, empty points adjacent to a chain of the territory
+  //owner's own color in atari (e.g. unfilled ko mouths in seki) do not count as territory, per rules
+  //version 3, avoiding pass fights over kos in seki. Dead opposing stones in atari within pass-alive
+  //territory do not block it. If false, such points count as under rules version 2. Also applies to
+  //nn featurization of the territory. No effect under any other scoring/tax rules combination.
+  bool excludeTerritoryAdjacentToAtari;
+
+  BoardHistoryModes();
+  BoardHistoryModes(bool alwaysComputePassAliveUnderSuicideRules, bool excludeTerritoryAdjacentToAtari);
+
+  bool operator==(const BoardHistoryModes& other) const;
+  bool operator!=(const BoardHistoryModes& other) const;
+};
+
 //A data structure enabling checking of move legality, including optionally superko,
 //and implements scoring and support for various rulesets (see rules.h)
 struct BoardHistory {
+  //Game state that scoring depends on, apart from the board, the ko state and the cleanup phase, and that moves change.
+  //BoardHistory keeps one as of the start of its history and one as of now. clear() computes it from the board for a
+  //new game, and restartWithPlayerToMove carries the current one over unchanged since the game continues.
+  struct ScoringState {
+    //Points added to komi for white from play: under territory scoring, a point per stone played in the main phase
+    //and first cleanup phase, starting from the stones and captures on the initial board, and the half point for
+    //taking the button.
+    float whiteBonusScore;
+    //Is there a button to take?
+    bool hasButton;
+    //Under territory scoring, the board as of the start of the second cleanup phase, else empty.
+    Color secondEncoreStartColors[Board::MAX_ARR_SIZE];
+
+    //Handicap counting. Black stones on the board the game was set up on are handicap stones, unless it also has
+    //white stones. If assumeMultipleStartingBlackMovesAreHandicap, so are black's non-pass moves before white's first
+    //non-pass move, ignoring single white passes in between, since handicap is often given by black moving several
+    //times in a row. If white moves twice in a row before black answers white's first non-pass move, the position
+    //is presumably being set up by hand and black's opening moves are not handicap.
+    enum HandicapStage : uint8_t {
+      HANDICAP_OPENING,
+      HANDICAP_AFTER_WHITE_PASS,
+      HANDICAP_AFTER_WHITE_MOVE,
+      HANDICAP_FINAL
+    };
+    int setupBlackStones;
+    int openingBlackMoves;
+    HandicapStage handicapStage;
+
+    //The state for an empty board with no button and no moves.
+    ScoringState();
+
+    //True once no further move can change the handicap count.
+    bool handicapCountIsFinal() const;
+    void updateHandicapCountAfterMove(Loc moveLoc, Player movePla);
+  };
+
   Rules rules;
 
   //Chronological history of moves
@@ -33,17 +97,16 @@ struct BoardHistory {
   //The "turn number" as of the initial board. Does not affect any rules, but possibly uses may
   //care about this number, for cases where we set up a position from midgame.
   int64_t initialTurnNumber;
+  //The scoring state as of the start of the history, before moveHistory.
+  ScoringState initialScoringState;
   //How we count handicap at the start of the game. Set manually by some close-to-user-level apps or subcommands
   bool assumeMultipleStartingBlackMovesAreHandicap;
-  bool whiteHasMoved;
   int overrideNumHandicapStones;
 
-  //If true, all computations of pass-alive area (for game-ending, final scoring, and nn featurization)
-  //are performed as if multi-stone suicide were legal, regardless of rules.multiStoneSuicideLegal.
-  //Actual move legality is NOT affected. Deliberately preserved by clear() - this is a mode applying to
-  //the whole session of usage of this history object rather than per-game state, set only via
-  //setAlwaysComputePassAliveUnderSuicideRules. Default false.
-  bool alwaysComputePassAliveUnderSuicideRules;
+  //Modes controlling how derived computations are performed (see BoardHistoryModes).
+  //Deliberately preserved by clear() - these are modes applying to the whole session of usage of
+  //this history object rather than per-game state, set only via setModes.
+  BoardHistoryModes modes;
 
   static const int NUM_RECENT_BOARDS = 6;
   Board recentBoards[NUM_RECENT_BOARDS];
@@ -82,14 +145,10 @@ struct BoardHistory {
   STRUCT_NAMED_TRIPLE(Hash128,posHashBeforeMove,Loc,moveLoc,Player,movePla,EncoreKoCapture);
   std::vector<EncoreKoCapture> koCapturesInEncore;
 
-  //State of the grid as of the start of encore phase 2 for territory scoring
-  Color secondEncoreStartColors[Board::MAX_ARR_SIZE];
-
-  //Amount that should be added to komi
-  float whiteBonusScore;
+  //The scoring state as of now.
+  ScoringState scoringState;
+  //Amount that should be added to komi for handicap, from computeWhiteHandicapBonus.
   float whiteHandicapBonusScore;
-  //Is there a button to take?
-  bool hasButton;
 
   //Is the game been prolonged to stay in a given phase without proceeding to the next?
   bool isPastNormalPhaseEnd;
@@ -111,11 +170,10 @@ struct BoardHistory {
   BoardHistory();
   ~BoardHistory();
 
-  //The alwaysComputePassAliveUnderSuicideRules argument is deliberately required, so that every
-  //construction site makes an explicit choice of the pass-alive computation mode (see field comment).
-  //Pass false for plain legacy behavior, or an appropriately resolved value (e.g. from
-  //Search::resolveAlwaysComputePassAliveUnderSuicideRules or a governing history/book/game).
-  BoardHistory(const Board& board, Player pla, const Rules& rules, int encorePhase, bool alwaysComputePassAliveUnderSuicideRules);
+  //The modes argument is deliberately required, so that every construction site makes an explicit
+  //choice of the BoardHistoryModes. Pass BoardHistoryModes() for plain all-legacy behavior,
+  //or an appropriately resolved value (e.g. from Search::resolveHistoryModes or a governing history/book/game).
+  BoardHistory(const Board& board, Player pla, const Rules& rules, int encorePhase, const BoardHistoryModes& modes);
 
   BoardHistory(const BoardHistory& other);
   BoardHistory& operator=(const BoardHistory& other);
@@ -125,6 +183,12 @@ struct BoardHistory {
 
   //Clears all history and status and bonus points, sets encore phase and rules
   void clear(const Board& board, Player pla, const Rules& rules, int encorePhase);
+  //Restarts the history at the current position with pla to move. pla must not be the player to move, as for
+  //consecutive moves by the same player. Like clear(), this removes the move history and with it ko recapture blocks,
+  //superko history and consecutive passes. Unlike clear(), the game otherwise continues: it keeps the rules, the
+  //cleanup phase, the turn number, the scoring state, and the handicap settings. Also clears the simple ko location
+  //on board, since that ko ban was for the other player.
+  void restartWithPlayerToMove(Board& board, Player pla);
   //Set only the komi field of the rules, does not clear history, does recompute game score if game is over.
   void setKomi(float newKomi);
   //Set the initial turn number. Affects nothing else.
@@ -133,15 +197,15 @@ struct BoardHistory {
   void setAssumeMultipleStartingBlackMovesAreHandicap(bool b);
   //Set overrideNumHandicapStones and update bonus points accordingly
   void setOverrideNumHandicapStones(int n);
-  //Set alwaysComputePassAliveUnderSuicideRules. Does not re-adjudicate a game that is already ended
-  //and scored. Changes the result of getSituationRulesAndKoHash - callers responsible for invalidating
+  //Set the BoardHistoryModes. Does not re-adjudicate a game that is already ended and scored.
+  //Changes the result of getSituationRulesAndKoHash - callers responsible for invalidating
   //anything cached based on that hash (e.g. clearing search).
-  void setAlwaysComputePassAliveUnderSuicideRules(bool b);
+  void setModes(const BoardHistoryModes& modes);
   //The suicide legality that should be passed to Board::calculateArea and calculateIndependentLifeArea
-  //for all pass-alive area computations, taking alwaysComputePassAliveUnderSuicideRules into account.
+  //for all pass-alive area computations, taking modes.alwaysComputePassAliveUnderSuicideRules into account.
   bool suicideLegalForPassAlive() const;
 
-  //Returns a copy of this board history rewound to the initial board, pla, etc, with other fields
+  //Returns a copy of this board history rewound to the initial board, pla, scoring state, etc, with other fields
   //(such as setInitialTurnNumber, setAssumeMultipleStartingBlackMovesAreHandicap) set identically.
   BoardHistory copyToInitial() const;
 
@@ -213,9 +277,9 @@ struct BoardHistory {
   static Hash128 getSituationAndSimpleKoAndPrevPosHash(const Board& board, const BoardHistory& hist, Player nextPlayer);
   //Compute a hash that takes into account the full situation, the rules, discretized komi, and any immediate ko prohibitions.
   static Hash128 getSituationRulesAndKoHash(const Board& board, const BoardHistory& hist, Player nextPlayer, double drawEquivalentWinsForWhite);
-  //Same, but hashing as if hist.alwaysComputePassAliveUnderSuicideRules had the given value, for callers
+  //Same, but hashing as if hist.modes had the given value, for callers
   //(e.g. nn featurization with a per-query override) that use a different value than the history's own.
-  static Hash128 getSituationRulesAndKoHash(const Board& board, const BoardHistory& hist, Player nextPlayer, double drawEquivalentWinsForWhite, bool alwaysComputePassAliveUnderSuicideRules);
+  static Hash128 getSituationRulesAndKoHash(const Board& board, const BoardHistory& hist, Player nextPlayer, double drawEquivalentWinsForWhite, const BoardHistoryModes& modes);
 
 private:
   bool koHashOccursInHistory(Hash128 koHash, const KoHashTable* rootKoHashTable) const;
@@ -245,6 +309,9 @@ struct KoHashTable {
   size_t size() const;
 
   void recompute(const BoardHistory& history);
+  //Same as recompute, but faster when the table was computed for history without its latest move and that move
+  //only appended one ko hash, since then that hash can be inserted without sorting everything again.
+  void updateAfterMove(const BoardHistory& history);
   bool containsHash(Hash128 hash) const;
   int numberOfOccurrencesOfHash(Hash128 hash) const;
 

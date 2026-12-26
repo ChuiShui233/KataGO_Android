@@ -14,6 +14,8 @@
 
 #define CL_USE_DEPRECATED_OPENCL_1_1_APIS
 
+#include <array>
+
 #include "testcl.hpp"
 #include "utils.hpp"
 
@@ -804,6 +806,266 @@ TEST_F(WithCommandQueue, 1DBufferImageReleaseAfterUnmap) {
     SetUserEventStatus(event, CL_COMPLETE);
     Finish();
     EXPECT_TRUE(destructor_called);
+}
+
+TEST_F(WithCommandQueue, FillNormalizedIntegerImages) {
+    const size_t origin[3] = {0, 0, 0};
+    const size_t region[3] = {1, 1, 1};
+    const cl_image_desc desc = {
+        CL_MEM_OBJECT_IMAGE2D, 1, 1, 1, 1, 0, 0, 0, 0, nullptr};
+
+    // CL_UNORM_INT8: max_int = 255.0f
+    // 0.25f * 255.0f = 63.75f -> 64
+    // (126.5f / 255.0f) * 255.0f = 126.5f -> 126 (round to nearest even)
+    // 0.5f * 255.0f = 127.5f -> 128 (round to nearest even)
+    // 1.0f * 255.0f = 255.0f -> 255
+    {
+        cl_image_format format = {CL_RGBA, CL_UNORM_INT8};
+        auto image = CreateImage(CL_MEM_READ_ONLY, &format, &desc, nullptr);
+        cl_float pattern[4] = {0.25f, 126.5f / 255.0f, 0.5f, 1.0f};
+        cl_uchar result[4] = {0, 0, 0, 0};
+        EnqueueFillImage(image, pattern, origin, region);
+        EnqueueReadImage(image, CL_TRUE, origin, region, 0, 0, result);
+        EXPECT_EQ(result[0], 64);
+        EXPECT_EQ(result[1], 126);
+        EXPECT_EQ(result[2], 128);
+        EXPECT_EQ(result[3], 255);
+    }
+
+    // CL_SNORM_INT8: max_int = 127.0f
+    // 0.25f * 127.0f = 31.75f -> 32
+    // -0.25f * 127.0f = -31.75f -> -32
+    // 0.5f * 127.0f = 63.5f -> 64 (round to nearest even)
+    // (-62.5f / 127.0f) * 127.0f = -62.5f -> -62 (round to nearest even)
+    {
+        cl_image_format format = {CL_RGBA, CL_SNORM_INT8};
+        auto image = CreateImage(CL_MEM_READ_ONLY, &format, &desc, nullptr);
+        cl_float pattern[4] = {0.25f, -0.25f, 0.5f, -62.5f / 127.0f};
+        cl_char result[4] = {0, 0, 0, 0};
+        EnqueueFillImage(image, pattern, origin, region);
+        EnqueueReadImage(image, CL_TRUE, origin, region, 0, 0, result);
+        EXPECT_EQ(result[0], 32);
+        EXPECT_EQ(result[1], -32);
+        EXPECT_EQ(result[2], 64);
+        EXPECT_EQ(result[3], -62);
+    }
+
+    // CL_UNORM_INT16: max_int = 65535.0f
+    // 0.25f * 65535.0f = 16383.75f -> 16384
+    // (32766.5f / 65535.0f) * 65535.0f = 32766.5f -> 32766 (round to nearest
+    // even)
+    // 0.5f * 65535.0f = 32767.5f -> 32768 (round to nearest even)
+    // 1.0f * 65535.0f = 65535.0f -> 65535
+    {
+        cl_image_format format = {CL_RGBA, CL_UNORM_INT16};
+        auto image = CreateImage(CL_MEM_READ_ONLY, &format, &desc, nullptr);
+        cl_float pattern[4] = {0.25f, 32766.5f / 65535.0f, 0.5f, 1.0f};
+        cl_ushort result[4] = {0, 0, 0, 0};
+        EnqueueFillImage(image, pattern, origin, region);
+        EnqueueReadImage(image, CL_TRUE, origin, region, 0, 0, result);
+        EXPECT_EQ(result[0], 16384);
+        EXPECT_EQ(result[1], 32766);
+        EXPECT_EQ(result[2], 32768);
+        EXPECT_EQ(result[3], 65535);
+    }
+
+    // CL_SNORM_INT16: max_int = 32767.0f
+    // 0.25f * 32767.0f = 8191.75f -> 8192
+    // -0.25f * 32767.0f = -8191.75f -> -8192
+    // 0.5f * 32767.0f = 16383.5f -> 16384 (round to nearest even)
+    // (-16382.5f / 32767.0f) * 32767.0f = -16382.5f -> -16382 (round to nearest
+    // even)
+    {
+        cl_image_format format = {CL_RGBA, CL_SNORM_INT16};
+        auto image = CreateImage(CL_MEM_READ_ONLY, &format, &desc, nullptr);
+        cl_float pattern[4] = {0.25f, -0.25f, 0.5f, -16382.5f / 32767.0f};
+        cl_short result[4] = {0, 0, 0, 0};
+        EnqueueFillImage(image, pattern, origin, region);
+        EnqueueReadImage(image, CL_TRUE, origin, region, 0, 0, result);
+        EXPECT_EQ(result[0], 8192);
+        EXPECT_EQ(result[1], -8192);
+        EXPECT_EQ(result[2], 16384);
+        EXPECT_EQ(result[3], -16382);
+    }
+}
+
+TEST_F(WithCommandQueue, 1DBufferImageMapPitches) {
+    const size_t IMAGE_WIDTH = 128;
+    const size_t ROW_PITCH = IMAGE_WIDTH * sizeof(cl_float4) + 64;
+    auto buffer = CreateBuffer(CL_MEM_READ_WRITE, ROW_PITCH, nullptr);
+
+    cl_image_format format = {CL_RGBA, CL_FLOAT};
+    cl_image_desc desc = {
+        CL_MEM_OBJECT_IMAGE1D_BUFFER, // image_type
+        IMAGE_WIDTH,                  // image_width
+        1,                            // image_height
+        1,                            // image_depth
+        1,                            // image_array_size
+        ROW_PITCH,                    // image_row_pitch
+        0,                            // image_slice_pitch
+        0,                            // num_mip_levels
+        0,                            // num_samples
+        buffer,                       // buffer
+    };
+
+    auto image = CreateImage(CL_MEM_READ_WRITE, &format, &desc);
+
+    const size_t origin[3] = {0, 0, 0};
+    const size_t region[3] = {IMAGE_WIDTH, 1, 1};
+    size_t row_pitch = 0;
+    size_t slice_pitch = 0xdeadbeef;
+    auto map_ptr = EnqueueMapImage<cl_uchar>(
+        image, CL_TRUE, CL_MAP_READ, origin, region, &row_pitch, &slice_pitch);
+    EXPECT_EQ(row_pitch, ROW_PITCH);
+    EXPECT_EQ(slice_pitch, 0u);
+
+    EnqueueUnmapMemObject(image, map_ptr);
+    Finish();
+}
+
+struct host_buffer_cleanup_data {
+    void* ptr;
+    size_t size;
+    std::atomic<bool> called;
+};
+
+static void clear_and_free_host_buffer(cl_mem memobj, void* user_data) {
+    auto* data = static_cast<host_buffer_cleanup_data*>(user_data);
+    memset(data->ptr, 0, data->size);
+    free(data->ptr);
+    data->called.store(true);
+}
+
+TEST_F(WithCommandQueue, 1DBufferImageUseHostPtrReleaseAfterUnmap) {
+    const size_t IMAGE_WIDTH = 128;
+    auto buffer_size = IMAGE_WIDTH * sizeof(cl_uchar4);
+    void* host_ptr = malloc(buffer_size);
+    ASSERT_NE(host_ptr, nullptr);
+    memset(host_ptr, 0x42, buffer_size);
+
+    auto buffer = CreateBuffer(CL_MEM_READ_WRITE | CL_MEM_USE_HOST_PTR,
+                               buffer_size, host_ptr);
+
+    cl_image_format format = {CL_RGBA, CL_UNSIGNED_INT8};
+    cl_image_desc desc = {
+        CL_MEM_OBJECT_IMAGE1D_BUFFER, // image_type
+        IMAGE_WIDTH,                  // image_width
+        1,                            // image_height
+        1,                            // image_depth
+        1,                            // image_array_size
+        0,                            // image_row_pitch
+        0,                            // image_slice_pitch
+        0,                            // num_mip_levels
+        0,                            // num_samples
+        buffer,                       // buffer
+    };
+
+    auto event = CreateUserEvent();
+
+    auto image = CreateImage(CL_MEM_READ_WRITE, &format, &desc);
+
+    host_buffer_cleanup_data cleanup_data = {host_ptr, buffer_size, false};
+    clSetMemObjectDestructorCallback(image, clear_and_free_host_buffer,
+                                     &cleanup_data);
+
+    const size_t origin[3] = {0, 0, 0};
+    const size_t region[3] = {IMAGE_WIDTH, 1, 1};
+    auto map_ptr = EnqueueMapImage<cl_uchar>(image, CL_TRUE, CL_MAP_WRITE,
+                                             origin, region, nullptr, nullptr);
+    memset(map_ptr, 0x7F, buffer_size);
+
+    EnqueueUnmapMemObject(image, map_ptr, 1, (const cl_event*)&event, nullptr);
+    EXPECT_FALSE(cleanup_data.called);
+
+    cl_mem released_image = image.release();
+    clReleaseMemObject(released_image);
+    EXPECT_FALSE(cleanup_data.called);
+
+    SetUserEventStatus(event, CL_COMPLETE);
+    Finish();
+    EXPECT_TRUE(cleanup_data.called);
+
+    std::vector<cl_uchar> read_data(buffer_size, 0);
+    EnqueueReadBuffer(buffer, CL_TRUE, 0, buffer_size, read_data.data());
+    for (size_t i = 0; i < buffer_size; i++) {
+        EXPECT_EQ(read_data[i], 0x7F);
+    }
+}
+
+TEST_F(WithCommandQueue, CopyImageOverlap) {
+    using Vec3 = std::array<size_t, 3>;
+    cl_image_format format = {CL_RGBA, CL_UNSIGNED_INT8};
+    auto image = [&](cl_mem_object_type type, size_t width, size_t height,
+                     size_t depth, size_t array_size, cl_mem buffer) {
+        cl_image_desc desc = {type, width, height, depth, array_size};
+        desc.buffer = buffer;
+        return CreateImage(CL_MEM_READ_WRITE, &format, &desc);
+    };
+    auto copy = [&](cl_mem src, cl_mem dst, Vec3 src_origin, Vec3 dst_origin,
+                    Vec3 region) {
+        return clEnqueueCopyImage(m_queue, src, dst, src_origin.data(),
+                                  dst_origin.data(), region.data(), 0, nullptr,
+                                  nullptr);
+    };
+
+    // Same image: regions overlap only if they intersect in every dimension
+    // (the array index is the last dimension of image arrays).
+    struct {
+        cl_mem_object_type type;
+        size_t height, depth, array_size, dims;
+    } cases[] = {
+        {CL_MEM_OBJECT_IMAGE1D, 1, 1, 1, 1},
+        {CL_MEM_OBJECT_IMAGE1D_ARRAY, 1, 1, 4, 2},
+        {CL_MEM_OBJECT_IMAGE2D, 4, 1, 1, 2},
+        {CL_MEM_OBJECT_IMAGE2D_ARRAY, 4, 1, 4, 3},
+        {CL_MEM_OBJECT_IMAGE3D, 4, 4, 1, 3},
+    };
+    for (auto& c : cases) {
+        auto img = image(c.type, 8, c.height, c.depth, c.array_size, nullptr);
+        Vec3 region = {4, c.dims > 1 ? 2u : 1u, c.dims > 2 ? 2u : 1u};
+        EXPECT_EQ(copy(img, img, {0, 0, 0}, {2, region[1] - 1, region[2] - 1},
+                       region),
+                  CL_MEM_COPY_OVERLAP);
+        for (size_t d = 0; d < c.dims; d++) {
+            Vec3 adjacent = {0, 0, 0};
+            adjacent[d] = region[d];
+            EXPECT_CL_SUCCESS(copy(img, img, {0, 0, 0}, adjacent, region));
+        }
+    }
+
+    // 1D image buffers: overlap is checked on the backing buffer, including
+    // sub-buffer offsets. Sub-buffer offsets must also satisfy Vulkan's
+    // minTexelBufferOffsetAlignment (at most 256 bytes).
+    cl_uint align_bits;
+    GetDeviceInfo(CL_DEVICE_MEM_BASE_ADDR_ALIGN, sizeof(align_bits),
+                  &align_bits, nullptr);
+    const size_t align = align_bits / 8 < 256 ? 256 : align_bits / 8;
+    const size_t texels = align / sizeof(cl_uchar4);
+    auto buffer = CreateBuffer(CL_MEM_READ_WRITE, 3 * align, nullptr);
+    auto other_buffer = CreateBuffer(CL_MEM_READ_WRITE, 2 * align, nullptr);
+    // sub0 covers texels [0, 2 * texels) and sub1 [texels, 3 * texels).
+    auto sub0 = CreateSubBuffer(buffer, CL_MEM_READ_WRITE, 0, 2 * align);
+    auto sub1 = CreateSubBuffer(buffer, CL_MEM_READ_WRITE, align, 2 * align);
+    auto sub0_img =
+        image(CL_MEM_OBJECT_IMAGE1D_BUFFER, 2 * texels, 1, 1, 1, sub0);
+    auto sub1_img =
+        image(CL_MEM_OBJECT_IMAGE1D_BUFFER, 2 * texels, 1, 1, 1, sub1);
+    auto other_img =
+        image(CL_MEM_OBJECT_IMAGE1D_BUFFER, 2 * texels, 1, 1, 1, other_buffer);
+    auto img_1d = image(CL_MEM_OBJECT_IMAGE1D, 8, 1, 1, 1, nullptr);
+    const Vec3 region = {3, 1, 1};
+
+    EXPECT_EQ(copy(sub0_img, sub0_img, {1, 0, 0}, {3, 0, 0}, region),
+              CL_MEM_COPY_OVERLAP);
+    EXPECT_EQ(copy(sub1_img, sub0_img, {0, 0, 0}, {texels - 1, 0, 0}, region),
+              CL_MEM_COPY_OVERLAP);
+    EXPECT_CL_SUCCESS(
+        copy(sub0_img, sub1_img, {texels - 3, 0, 0}, {0, 0, 0}, region));
+    EXPECT_CL_SUCCESS(copy(sub0_img, sub1_img, {0, 0, 0}, {0, 0, 0}, region));
+    EXPECT_CL_SUCCESS(copy(sub0_img, other_img, {0, 0, 0}, {0, 0, 0}, region));
+    EXPECT_CL_SUCCESS(copy(sub0_img, img_1d, {0, 0, 0}, {0, 0, 0}, region));
+
+    Finish();
 }
 
 #ifdef CLVK_UNIT_TESTING_ENABLED

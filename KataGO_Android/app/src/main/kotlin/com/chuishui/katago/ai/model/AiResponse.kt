@@ -14,4 +14,6 @@ data class AiResponse(
     val totalTokens: Int? = null,
     val latencyMs: Long = 0,
     val finishReason: String? = null,
+    /** Non-empty when the model asks to run tools before producing its final answer. */
+    val toolCalls: List<AiToolCall> = emptyList(),
 )

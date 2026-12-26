@@ -8,13 +8,13 @@ local.properties
 .externalNativeBuild
 .cxx
 
-# 签名密钥库（含私钥，绝不入库）
+# Signing keystore (contains the private key; never commit)
 app/keystore/
 app/keystore
 
-# 设备专属构建产物
+# Device-specific build artifacts
 tools/aapt2/
 
-# 临时/冗余文件
+# Temporary / redundant files
 README.md.bak
 .kotlin/

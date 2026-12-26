@@ -6,7 +6,7 @@ package com.chuishui.katago.go
  * Rules (reference: writing-block.md / GoRules):
  *   - variable board size (9/13/19), black plays first
  *   - suicide forbidden
- *   - SIMPLE KO (单劫)
+ *   - SIMPLE KO
  *   - two consecutive passes end the game
  *   - Chinese AREA scoring, komi added to white
  *
@@ -43,7 +43,7 @@ class BoardState(var size: Int = 19) {
 
     val moves = mutableListOf<Move>()
 
-    /** Stones captured by each side (提子数). */
+    /** Stones captured by each side. */
     var blackCaptures = 0
         private set
     var whiteCaptures = 0
@@ -109,7 +109,7 @@ class BoardState(var size: Int = 19) {
     }
 
     /**
-     * Places a stone, removes captured opponent groups (提子), updates the
+     * Places a stone, removes captured opponent groups, updates the
      * counts and the simple-ko point.
      *
      * @return false if the move is locally illegal (nothing changes).
@@ -152,7 +152,7 @@ class BoardState(var size: Int = 19) {
     }
 
     /**
-     * Chinese AREA scoring (数子). Dead stones should be passed in by the
+     * Chinese AREA scoring. Dead stones should be passed in by the
      * UI/AI; komi defaults per board size and is added to white.
      */
     fun score(deadStones: Set<Int> = emptySet(), komi: Double = defaultKomi()): Score {

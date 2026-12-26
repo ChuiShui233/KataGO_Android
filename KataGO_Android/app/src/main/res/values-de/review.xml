@@ -1,0 +1,12 @@
+<resources>
+    <string name="review_title">Partieanalyse</string>
+    <string name="review_history">Gewinnchance</string>
+    <string name="review_variation">Variante</string>
+    <string name="review_current">Aktuelle Stellung</string>
+    <string name="review_start">Partiebeginn</string>
+    <string name="review_black_rate">Gewinnchance für Schwarz</string>
+    <string name="review_no_rates">Noch keine Gewinnchancen aufgezeichnet.</string>
+    <string name="review_no_pv">Keine Engine-Variante für die aktuelle Stellung verfügbar.</string>
+    <string name="review_pv_hint">Die Zahlen zeigen die Fortsetzung der Engine. Zug 0 zeigt die aktuelle Stellung.</string>
+    <string name="review_chart_hint">Tippen oder ziehen, um einen Zug anzusehen. Bei Lücken fehlt die Analyse.</string>
+</resources>

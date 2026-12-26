@@ -1,0 +1,20 @@
+<resources>
+    <string name="search_status_inline">%1$s · 候補 %2$d · 探索 %3$s 回</string>
+    <string name="undo_confirm_title">待ったをしますか？</string>
+    <string name="undo_confirm_message">直近の二手を取り消し、対応する分析をクリアします。</string>
+    <string name="undo_confirm_dont_ask">この対局では今後表示しない</string>
+    <string name="pass_confirm_title">パスしますか？</string>
+    <string name="pass_confirm_message">パスすると手番が相手に移ります。二回連続でパスすると対局が終了します。</string>
+    <string name="auto_save_label">自動保存</string>
+    <string name="auto_save_hint">対局中は設定した間隔で復元ポイントを自動保存します。手動保存は別に保持されます。</string>
+    <string name="auto_save_interval_label">自動保存の間隔</string>
+    <string name="auto_save_interval_hint">復元ポイントを自動保存する間隔を手数で指定します（1～20 手、1 なら毎手保存）。</string>
+    <plurals name="auto_save_interval_value">
+        <item quantity="other">%1$d 手ごと</item>
+    </plurals>
+    <string name="manual_saves_count">手動保存 (%1$d)</string>
+    <string name="auto_saves_count">自動保存 (%1$d)</string>
+    <string name="no_auto_saves">自動保存はまだありません</string>
+    <string name="board_animations_label">盤面アニメーション</string>
+    <string name="board_animations_hint">石の配置や探索のヒントにアニメーションを表示します。オフにすると石はすぐに表示され、着手もすぐにエンジンへ渡されます。</string>
+</resources>

@@ -1,0 +1,8 @@
+<resources>
+    <string name="ai_assistant_enabled">AI アシスタントを有効にする</string>
+    <string name="ai_assistant_enabled_hint">オフにしても設定は保持され、KataGo の解析には影響しません。</string>
+    <string name="show_startup_logs">起動ログを表示</string>
+    <string name="show_startup_logs_hint">エンジンの起動時に診断情報を表示します。</string>
+    <string name="gpu_crash_reset">GPU の使用制限を解除</string>
+    <string name="gpu_crash_reset_message">GPU を再び使用できるようにしますが、使用は強制しません。問題が解決していない場合、エンジンが再びクラッシュする可能性があります。</string>
+</resources>

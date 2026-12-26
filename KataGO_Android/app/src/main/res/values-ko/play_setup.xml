@@ -1,0 +1,14 @@
+<resources>
+    <string name="play_setup">대국 준비</string>
+    <string name="play_side">내 돌 색상</string>
+    <string name="human_strength">Human SL · 기력 설정</string>
+    <string name="human_style">기풍</string>
+    <string name="human_modern">현대 아마추어</string>
+    <string name="human_classic">AI 이전 아마추어</string>
+    <string name="human_pro">프로 기사</string>
+    <string name="human_year">기준 연도</string>
+    <string name="human_rank">목표 기력</string>
+    <string name="human_kyu">%1$d급</string>
+    <string name="human_dan">%1$d단</string>
+    <string name="human_hint">선택한 기풍과 기력은 참고 기준이며 실제 기력은 탐색 깊이에 따라 달라집니다.</string>
+</resources>

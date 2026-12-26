@@ -32,6 +32,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,6 +49,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,7 +61,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
+import io.github.composefluent.component.CheckBox
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
@@ -106,10 +112,14 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
@@ -120,6 +130,7 @@ import io.github.composefluent.component.InfoBar
 import io.github.composefluent.component.InfoBarDefaults
 import io.github.composefluent.component.InfoBarSeverity
 import com.chuishui.katago.engine.GtpEngine
+import com.chuishui.katago.engine.HumanModelInfo
 import com.chuishui.katago.engine.ModelStore
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -141,6 +152,9 @@ import com.chuishui.katago.ai.model.AiChatMessage
 import com.chuishui.katago.ai.model.AiRequest
 import com.chuishui.katago.ai.provider.AiException
 import com.chuishui.katago.ai.provider.ProviderStatus
+import com.chuishui.katago.ai.tools.KataGoMoveRecord
+import com.chuishui.katago.ai.tools.KataGoToolSnapshot
+import com.chuishui.katago.ai.tools.buildKataGoTools
 import com.chuishui.katago.goai.AiCommentaryResult
 import com.chuishui.katago.goai.GoAiContext
 import com.chuishui.katago.goai.GoAiPromptBuilder
@@ -178,6 +192,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import com.chuishui.katago.save.AutoSavePolicy
 import com.chuishui.katago.save.GameSaveStore
 
 class MainActivity : ComponentActivity() {
@@ -221,8 +236,20 @@ class MainActivity : ComponentActivity() {
     var maxVisits by mutableStateOf(300)
     var maxTimeSec by mutableStateOf(5f)
     var numThreads by mutableStateOf(4)
+    /** Experimental opponent model: 0 = off, otherwise opponent searches at most this many visits per position. */
+    var visitCapContempt by mutableStateOf(OpponentVisitCap.DISABLED)
     var allowResignation by mutableStateOf(false)
     var ponderingEnabled by mutableStateOf(false)
+    var stoneSoundEnabled by mutableStateOf(true)
+    /** Board placement/search animations. Off also removes the hand-off wait before telling the engine. */
+    var animationsEnabled by mutableStateOf(true)
+    /** Automatic rolling checkpoints are on by default and kept apart from manual saves. */
+    var autoSaveEnabled by mutableStateOf(true)
+    /** Save a recovery checkpoint every this many accepted moves (1 = every move). */
+    var autoSaveInterval by mutableStateOf(AutoSavePolicy.DEFAULT_INTERVAL_MOVES)
+    /** "Don't ask again this game" for undo; reset whenever a new game starts. */
+    private var undoConfirmSuppressed by mutableStateOf(false)
+    private var stoneSoundPlayer: StoneSoundPlayer? = null
     var analysisPVLen by mutableStateOf(0)
 
     /** Result of the last clvk libOpenCL.so import: (ok, status message). */
@@ -295,6 +322,13 @@ class MainActivity : ComponentActivity() {
 
     /** Jobs for the engine-loading coroutines, so the user can cancel a stuck load. */
     private var loadingJob: Job? = null
+    private var autoSaveJob: Job? = null
+    /** Move count at the latest scheduled checkpoint; regular saves are measured from here. */
+    private var autoSaveAnchorMoves = 0
+    /** Move count of the last automatic checkpoint confirmed on disk. */
+    private var autoSaveConfirmedMoves = 0
+    /** Bumped whenever a pending automatic save is replaced or cancelled. */
+    private var autoSaveGeneration = 0L
 
     /** Error from the last engine-start attempt; shown once the retry also fails. */
     private var lastEngineError = ""
@@ -350,6 +384,41 @@ class MainActivity : ComponentActivity() {
 
     /** Per-AI-move snapshots of winrate/scoreLead, restored on undo. */
     private val winrateHistory = ArrayDeque<Float?>()
+    private var blackRates by mutableStateOf<List<Float?>>(emptyList())
+    private var currentPv by mutableStateOf<List<String>>(emptyList())
+    @Volatile private var analysisId = -1
+
+    // ---- Focus study: extra targeted visits on one user-picked empty point ----
+    /** Whether focus-selection mode is active. While active, board taps pick/change the focus target only. */
+    var focusStudyEnabled by mutableStateOf(false)
+        private set
+    var focusStudyProbability by mutableStateOf(FocusStudy.DEFAULT_PROBABILITY)
+        private set
+    var focusStudyTarget by mutableStateOf<Int?>(null)
+        private set
+    var focusStudyCandidate by mutableStateOf<SearchCandidate?>(null)
+        private set
+    var showFocusStudyDialog by mutableStateOf(false)
+        private set
+    private var aiAssistantEnabled by mutableStateOf(false)
+    private var showStartupLogs by mutableStateOf(false)
+    private var coachSession = 0L
+
+    private fun invalidateAnalysis() {
+        analysisId = -1
+        currentPv = emptyList()
+        humanAnalysisJob?.cancel()
+        humanAnalysisJob = null
+        val hadFocus = focusStudyEnabled || focusStudyTarget != null || showFocusStudyDialog
+        focusStudyEnabled = false
+        focusStudyTarget = null
+        focusStudyCandidate = null
+        showFocusStudyDialog = false
+        if (hadFocus) {
+            searchCandidates = emptyList()
+            aiPlanVertex = null
+        }
+    }
     private val scoreLeadHistory = ArrayDeque<Float?>()
 
     var capturedBlack by mutableStateOf(0)
@@ -413,11 +482,12 @@ class MainActivity : ComponentActivity() {
     var aiShowCommentary by mutableStateOf(true)
         private set
 
-    var aiOfflineOnly by mutableStateOf(false)
-        private set
-
     /** Whether to draw a marker at the engine's current planned move while it thinks. */
     var aiShowAiPlan by mutableStateOf(false)
+        private set
+
+    /** Whether current stones carry their 1-based move number (passes included). */
+    var showMoveNumbers by mutableStateOf(true)
         private set
 
     /** KataGo's currently favoured move (order 0 of the latest `info move`
@@ -425,6 +495,74 @@ class MainActivity : ComponentActivity() {
      *  while the engine is thinking, when [aiShowAiPlan] is enabled. */
     var aiPlanVertex by mutableStateOf<Int?>(null)
         private set
+
+    var searchCandidates by mutableStateOf<List<SearchCandidate>>(emptyList())
+        private set
+
+    // Fence queued reader-thread updates when a search ends or the position changes.
+    @Volatile private var searchDisplayGeneration = 0L
+    @Volatile private var searchDisplayActive = false
+
+    private fun clearSearchDisplay() {
+        searchDisplayActive = false
+        searchDisplayGeneration++
+        searchCandidates = emptyList()
+        aiPlanVertex = null
+    }
+
+    /** Focus study only makes sense on the human's turn while the engine is idle. */
+    private fun canStartFocusStudy(): Boolean =
+        gameActive && !replayingSave && !engineBusy.value && board.currentPlayer != engineColor
+
+    fun requestFocusStudy() {
+        if (!canStartFocusStudy()) return
+        pendingHumanMove = null
+        showFocusStudyDialog = true
+    }
+
+    fun dismissFocusStudyDialog() {
+        showFocusStudyDialog = false
+    }
+
+    fun beginFocusStudy(probability: Float) {
+        showFocusStudyDialog = false
+        if (!canStartFocusStudy()) return
+        focusStudyProbability = FocusStudy.normalizeProbability(probability)
+        getSharedPreferences("katago", MODE_PRIVATE).edit()
+            .putFloat(FOCUS_PROBABILITY_PREF, focusStudyProbability).apply()
+        pendingHumanMove = null
+        focusStudyEnabled = true
+        focusStudyTarget = null
+        focusStudyCandidate = null
+        searchCandidates = emptyList()
+        aiPlanVertex = null
+        // Restart the normal human-position stream so live candidates are captured for picking.
+        startHumanPositionAnalysis()
+    }
+
+    fun stopFocusStudy() {
+        if (!focusStudyEnabled && focusStudyTarget == null) return
+        focusStudyEnabled = false
+        focusStudyTarget = null
+        focusStudyCandidate = null
+        searchCandidates = emptyList()
+        aiPlanVertex = null
+        if (canStartFocusStudy()) startHumanPositionAnalysis()
+    }
+
+    private fun selectFocusTarget(vertex: Int) {
+        if (!focusStudyEnabled || !canStartFocusStudy()) return
+        // Ignore occupied, ko, and suicide points; KataGo would silently skip an illegal focus target.
+        if (!board.isLegal(vertex, board.currentPlayer)) return
+        pendingHumanMove = null
+        focusStudyTarget = vertex
+        focusStudyCandidate = null
+        searchCandidates = emptyList()
+        aiPlanVertex = null
+        // A fresh analysis request replaces the previous stream; the app keeps the chosen
+        // point until the user picks another one or leaves focus study.
+        startHumanPositionAnalysis()
+    }
 
     /** Multi-turn transcript shown in the commentary panel. Holds both the
      *  user's questions and the automatic explanations, so auto analysis and
@@ -452,6 +590,10 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var lastMistakeInfoLine = ""
 
+    /** Move count of the position that produced [lastMistakeInfoLine]; -1 when none yet. */
+    @Volatile
+    private var lastAnalysisMoveNumber = -1
+
     /**
      * KataGo's recommended move for the *human's* turn, captured before the
      * human plays. Requires pondering so the engine keeps analysing the
@@ -475,9 +617,24 @@ class MainActivity : ComponentActivity() {
         maxVisits = prefs.getInt("visits", 300)
         maxTimeSec = prefs.getFloat("max_time", 5f)
         numThreads = prefs.getInt("num_threads", 4).coerceIn(1, 8)
+        visitCapContempt = OpponentVisitCap.normalize(prefs.getInt(OpponentVisitCap.PREF_KEY, OpponentVisitCap.DISABLED))
         allowResignation = prefs.getBoolean("allow_resignation", false)
         ponderingEnabled = prefs.getBoolean("pondering", true)
+        stoneSoundEnabled = prefs.getBoolean("stone_sound", true)
+        animationsEnabled = prefs.getBoolean("board_animations", true)
+        autoSaveEnabled = prefs.getBoolean("auto_save", true)
+        autoSaveInterval = AutoSavePolicy.normalizeInterval(
+            prefs.getInt(AutoSavePolicy.PREF_AUTO_SAVE_INTERVAL, AutoSavePolicy.DEFAULT_INTERVAL_MOVES)
+        )
+        // AI assistant is opt-in: fresh installs (and existing installs that never enabled it) start off.
+        aiAssistantEnabled = prefs.getBoolean("ai_assistant_enabled", false)
+        showStartupLogs = prefs.getBoolean("show_startup_logs", false)
+        stoneSoundPlayer = StoneSoundPlayer(this)
         analysisPVLen = prefs.getInt("analysis_pv_len", 0)
+        focusStudyProbability = FocusStudy.normalizeProbability(
+            prefs.getFloat(FOCUS_PROBABILITY_PREF, FocusStudy.DEFAULT_PROBABILITY)
+        )
+        showMoveNumbers = prefs.getBoolean("show_move_numbers", true)
         nnMaxBatchSize = prefs.getInt("nn_max_batch", 0).coerceIn(0, 32)
         autoCopyTuneFiles = prefs.getBoolean("auto_copy_tune", true)
         personalization = com.chuishui.katago.config.PersonalizationSettings.load(this)
@@ -501,9 +658,14 @@ class MainActivity : ComponentActivity() {
         val permanentlyDisabled = prefs.getBoolean("gpu_disabled", false) ||
             autotuneWatchdog.isGpuPermanentlyDisabled()
 
+        val crashAcknowledgedAt = prefs.getLong("gpu_reset_at", 0L)
+        val currentNativeCrash = listOf("engine_native.log", "engine_native.prev.log").any { name ->
+            val f = File(filesDir, name)
+            f.exists() && f.lastModified() > crashAcknowledgedAt && f.readLines().takeLast(24).any { it.startsWith("CRASH signal=") }
+        }
         if ((crashRecorded || attemptAborted) && !permanentlyDisabled && !forceGpu) {
             // Check if this was an autotuning crash (recoverable)
-            if (autotuneWatchdog.hadCrashDuringAutotuning()) {
+            if (!currentNativeCrash && autotuneWatchdog.hadCrashDuringAutotuning()) {
                 when (autotuneWatchdog.handleAutotuneCrash()) {
                     AutotuneWatchdog.CrashRecoveryAction.RETRY_WITH_RECOVERY -> {
                         Log.i("MainActivity", "Autotune crash recovery: retrying with recovery markers")
@@ -538,12 +700,45 @@ class MainActivity : ComponentActivity() {
                 prefs.edit().putInt("engine", 2).apply()
             }
         }
-        engine.onInfo = { line ->
-            infoLine.value = line
-            lastMistakeInfoLine = line
-            parseWinrate(line)?.let { winrate = it }
-            parseScoreLead(line)?.let { scoreLead = it }
-            parseBestCoord(line)?.let { coord -> aiPlanVertex = board.fromGtpCoord(coord) }
+        engine.onAnalysis = { id, line ->
+            // Drop stale info lines on the reader thread before they can enqueue main-thread work.
+            if (id == analysisId) {
+                val generation = searchDisplayGeneration
+                val active = searchDisplayActive
+                lifecycleScope.launch(Dispatchers.Main) {
+                    if (id != analysisId || !gameActive || replayingSave) return@launch
+                    val root = WinrateHistory.parseRoot(line)
+                    root?.blackWinrate?.let {
+                        winrate = it
+                        blackRates = WinrateHistory.record(blackRates, board.moves.size, it)
+                    }
+                    infoLine.value = line
+                    lastMistakeInfoLine = line
+                    lastAnalysisMoveNumber = board.moves.size
+                    WinrateHistory.parse(line)?.let { sample ->
+                        currentPv = sample.pv
+                    }
+                    root?.scoreLead?.let { scoreLead = it }
+                    val captureAiPlan = active && searchDisplayActive &&
+                        generation == searchDisplayGeneration && aiShowAiPlan
+                    val focusSelection = focusStudyEnabled && focusStudyTarget == null
+                    val focusedVertex = focusStudyTarget?.takeIf { focusStudyEnabled }
+                    if (captureAiPlan || focusSelection || focusedVertex != null) {
+                        val parsed = SearchCandidates.parse(line, board.size)
+                        if (captureAiPlan) {
+                            searchCandidates = parsed
+                            aiPlanVertex = parsed.firstOrNull()?.vertex?.takeIf { it >= 0 }
+                        } else if (focusSelection) {
+                            // Ghost candidates help the user pick a likely move to deepen.
+                            searchCandidates = parsed
+                        }
+                        if (focusedVertex != null) {
+                            // Candidate visits already include the focused playouts redirected to this move.
+                            parsed.firstOrNull { it.vertex == focusedVertex }?.let { focusStudyCandidate = it }
+                        }
+                    }
+                }
+            }
         }
         aiContainer = AiContainer(this)
         saveStore = GameSaveStore()
@@ -594,7 +789,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        stoneSoundPlayer?.pause()
+        // Keep the most recent moves safe before the app can be killed in the background.
+        // Skip the write when this exact position is already checkpointed and idle.
+        if (board.moves.size != autoSaveConfirmedMoves || autoSaveJob?.isActive == true) {
+            scheduleAutoSave(force = true)
+        }
+        super.onPause()
+    }
+
+    private fun playPlacementSound(vertex: Int) {
+        if (!stoneSoundEnabled || !gameActive || replayingSave || vertex !in board.grid.indices) return
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        stoneSoundPlayer?.play()
+    }
+
     override fun onDestroy() {
+        stoneSoundPlayer?.close()
+        stoneSoundPlayer = null
         super.onDestroy()
         // Engine is shutting down normally; clear the watchdog pending flag
         // so next launch does not falsely detect a crash.
@@ -618,6 +831,7 @@ class MainActivity : ComponentActivity() {
         analysisPVLen = 0
         nnMaxBatchSize = 0
         autoCopyTuneFiles = true
+        autotuneWatchdog.resetCrashLockout()
         prefs.edit()
             .remove("engine")
             .remove("force_gpu")
@@ -845,12 +1059,96 @@ class MainActivity : ComponentActivity() {
             aiThinkMs = aiThinkMs,
             gameElapsedMs = gameElapsedMs,
             chatHistory = aiChatHistory,
+            blackWinrates = blackRates,
         ).onSuccess {
             Toast.makeText(this, getString(R.string.game_saved), Toast.LENGTH_SHORT).show()
         }.onFailure { e ->
             Toast.makeText(this, getString(R.string.save_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
         }
     }
+
+    /**
+     * Writes a rolling recovery checkpoint after accepted positions. With an interval above one,
+     * a regular snapshot is only written once that many new moves have been played since the
+     * previous checkpoint; passing [force] captures the current position regardless (for example
+     * when the game ends or auto-save is switched back on). Regular snapshots use a short
+     * debounce to coalesce rapid undo/play changes; forced snapshots are written immediately.
+     * Snapshots are copied on the main thread and written off it.
+     */
+    private fun scheduleAutoSave(force: Boolean = false) {
+        if (!autoSaveEnabled || !gameActive || replayingSave) return
+        val moveCount = board.moves.size
+        if (moveCount == 0) {
+            // Undoing back to an empty board starts a new cadence for this branch.
+            cancelAutoSave()
+            autoSaveAnchorMoves = 0
+            autoSaveConfirmedMoves = 0
+            return
+        }
+        if (!force && !AutoSavePolicy.isAutoSaveDue(moveCount, autoSaveAnchorMoves, autoSaveInterval)) return
+        val snapshot = AutoSaveSnapshot(
+            boardSize = boardSize,
+            engineColor = engineColor,
+            moves = board.moves.toList(),
+            humanThinkMs = humanThinkMs,
+            aiThinkMs = aiThinkMs,
+            gameElapsedMs = gameElapsedMs,
+            chatHistory = aiChatHistory.toList(),
+            blackWinrates = blackRates.toList(),
+        )
+        cancelAutoSave()
+        val generation = autoSaveGeneration
+        autoSaveAnchorMoves = moveCount
+        autoSaveJob = lifecycleScope.launch {
+            if (!force) delay(350)
+            val result = withContext(Dispatchers.IO) {
+                saveStore.save(
+                    boardSize = snapshot.boardSize,
+                    engineColor = snapshot.engineColor,
+                    moves = snapshot.moves,
+                    humanThinkMs = snapshot.humanThinkMs,
+                    aiThinkMs = snapshot.aiThinkMs,
+                    gameElapsedMs = snapshot.gameElapsedMs,
+                    chatHistory = snapshot.chatHistory,
+                    blackWinrates = snapshot.blackWinrates,
+                    auto = true,
+                )
+            }
+            if (generation != autoSaveGeneration) return@launch
+            result.onSuccess {
+                autoSaveConfirmedMoves = snapshot.moves.size
+            }.onFailure { e ->
+                // Retry from the last confirmed checkpoint on the next accepted move.
+                autoSaveAnchorMoves = autoSaveConfirmedMoves
+                android.util.Log.w("KataGO", "Automatic save failed", e)
+            }
+        }
+    }
+
+    /** Invalidates any in-flight automatic save so it cannot move the checkpoint anchor. */
+    private fun cancelAutoSave() {
+        autoSaveGeneration++
+        autoSaveJob?.cancel()
+        autoSaveJob = null
+    }
+
+    /** Restarts the automatic-save cadence from [moveCount] (new or loaded game). */
+    private fun resetAutoSaveAnchor(moveCount: Int) {
+        cancelAutoSave()
+        autoSaveAnchorMoves = moveCount
+        autoSaveConfirmedMoves = moveCount
+    }
+
+    private data class AutoSaveSnapshot(
+        val boardSize: Int,
+        val engineColor: Char,
+        val moves: List<BoardState.Move>,
+        val humanThinkMs: Long,
+        val aiThinkMs: Long,
+        val gameElapsedMs: Long,
+        val chatHistory: List<AiChatMessage>,
+        val blackWinrates: List<Float?>,
+    )
 
     // ---- game -------------------------------------------------------------
 
@@ -889,9 +1187,19 @@ class MainActivity : ComponentActivity() {
         aiThinkMs0: Long = 0,
         gameElapsedMs0: Long = 0,
         chatHistory0: List<AiChatMessage> = emptyList(),
+        blackWinrates0: List<Float?> = emptyList(),
     ) {
+        invalidateAnalysis()
+        coachSession++
+        aiContainer.coach.cancelPending()
+        blackRates = WinrateHistory.resize(blackWinrates0, replay?.size ?: 0)
         loadingJob?.cancel()
+        resetAutoSaveAnchor(replay?.size ?: 0)
+        undoConfirmSuppressed = false
         lastGameSetup = GameSetup(modelFile, size, humanColor)
+        clearSearchDisplay()
+        lastMistakeInfoLine = ""
+        lastAnalysisMoveNumber = -1
         pendingHumanMove = null
         aiPlanVertex = null
         aiTipVertices = emptyList()
@@ -936,11 +1244,20 @@ class MainActivity : ComponentActivity() {
         }
         loadingJob = lifecycleScope.launch {
             gameActive = false
-            var ok = startEngineOnce(modelFile, size, replay)
+            val needsProfile = try {
+                withContext(Dispatchers.IO) { HumanModelInfo.requiresProfile(modelFile) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                engineLoading = false
+                statusText = getString(R.string.engine_error, "${modelFile.name}: ${e.message}")
+                return@launch
+            }
+            var ok = startEngineOnce(modelFile, size, replay, needsProfile)
             if (!ok) {
                 engineLoadingMessage = getString(R.string.engine_retrying)
                 delay(600)
-                ok = startEngineOnce(modelFile, size, replay)
+                ok = startEngineOnce(modelFile, size, replay, needsProfile)
             }
             if (!ok) {
                 engineLoading = false
@@ -958,6 +1275,7 @@ class MainActivity : ComponentActivity() {
         modelFile: File,
         size: Int,
         replay: List<BoardState.Move>?,
+        needsProfile: Boolean,
     ): Boolean {
         return try {
             val config = File(cacheDir, "gtp.cfg")
@@ -981,13 +1299,19 @@ class MainActivity : ComponentActivity() {
                     if (analysisPVLen > 0) appendLine("analysisPVLen = ${analysisPVLen}")
                     if (nnMaxBatchSize > 0) appendLine("nnMaxBatchSize = ${nnMaxBatchSize}")
                     appendLine("openclAutoCopyTuneFile = ${autoCopyTuneFiles}")
-                    appendLine("logToStderr = false")
+                    appendLine("logToStderr = true")
                     appendLine("logAllGTPCommunication = false")
                     appendLine("logDir = ${cacheDir.absolutePath}")
                     appendLine("homeDataDir = ${cacheDir.absolutePath}")
                     appendLine("reportAnalysisWinratesAs = BLACK")
+                    // Experimental teaching mode: model the opponent of the searching side as
+                    // visit-capped. With no visitCapContemptPla, KataGo applies the cap to the
+                    // opponent automatically; upstream recommends the two companion settings.
+                    OpponentVisitCap.configOverrides(visitCapContempt).forEach { appendLine(it) }
                 }
-                config.writeText(dedupConfig((asset ?: defaultConfig()) + "\n" + overrides))
+                val baseConfig = dedupConfig((asset ?: defaultConfig()) + "\n" + overrides)
+                val profile = getSharedPreferences("katago", MODE_PRIVATE).getString("human_sl_profile", null)
+                config.writeText(HumanModelInfo.configure(needsProfile, baseConfig, profile))
             }
             val gpuSo = File(applicationInfo.nativeLibraryDir, "libkatago_opencl.so")
             val cpuSo = File(applicationInfo.nativeLibraryDir, "libkatago.so")
@@ -1097,7 +1421,7 @@ class MainActivity : ComponentActivity() {
                     statusText = getString(R.string.thinking)
                     engineMove()
                 } else {
-                    statusText = getString(R.string.your_move, side())
+                    statusText = getString(R.string.your_move)
                 }
             } else if (engineColor == 'B') {
                 statusText = getString(R.string.you_play_white)
@@ -1105,6 +1429,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 statusText = getString(R.string.you_play_black)
             }
+            if (gameActive && board.currentPlayer != engineColor && analysisId == -1) startHumanPositionAnalysis()
             true
         } catch (e: Exception) {
             engine.stop()
@@ -1129,7 +1454,7 @@ class MainActivity : ComponentActivity() {
         appendLine("logToStderr = false")
         appendLine("gtpMaxVisits = 400")
         appendLine("gtpSimulatedEarlyTermMin = 0")
-        appendLine("analysisPVLen = 0")
+        appendLine("analysisPVLen = 13")
         appendLine("reportAnalysisWinratesAs = BLACK")
     }
 
@@ -1188,10 +1513,11 @@ class MainActivity : ComponentActivity() {
         return try {
             // Marker written by the native crash handler in-engine.
             if (File(filesDir, "gpu_crashed.marker").exists()) return true
+            val resetAt = getSharedPreferences("katago", MODE_PRIVATE).getLong("gpu_reset_at", 0L)
             val candidates = listOf("engine_native.log", "engine_native.prev.log")
             for (name in candidates) {
                 val logFile = File(filesDir, name)
-                if (!logFile.exists()) continue
+                if (!logFile.exists() || logFile.lastModified() <= resetAt) continue
                 // CRASH lines are appended by the native crash handler only
                 // when a fatal signal was raised inside the in-process engine.
                 val tail = logFile.readLines().takeLast(20)
@@ -1204,11 +1530,6 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             false
         }
-    }
-
-    private fun parseWinrate(line: String): Float? {
-        val m = Regex("""winrate (\d+\.\d+)""").find(line) ?: return null
-        return m.groupValues[1].toFloatOrNull()?.coerceIn(0f, 1f)
     }
 
     private fun parseScoreLead(line: String): Float? {
@@ -1238,6 +1559,14 @@ class MainActivity : ComponentActivity() {
         capturedWhite = board.whiteCaptures
     }
 
+    private fun updateShowMoveNumbers(enabled: Boolean) {
+        showMoveNumbers = enabled
+        getSharedPreferences("katago", MODE_PRIVATE)
+            .edit()
+            .putBoolean("show_move_numbers", enabled)
+            .apply()
+    }
+
     fun isGpuEngine(so: String?): Boolean =
         so?.endsWith("libkatago_opencl.so") == true
 
@@ -1246,6 +1575,7 @@ class MainActivity : ComponentActivity() {
     private suspend fun engineMove() {
         pendingHumanMove = null
         engineBusy.value = true
+        statusText = getString(R.string.thinking)
         winrate = null
         scoreLead = null
         try {
@@ -1264,9 +1594,10 @@ class MainActivity : ComponentActivity() {
             }
             if (outcome == AiMoveOutcome.RESIGNED) return
             syncCaptures()
-            statusText = getString(R.string.your_move, side())
+            statusText = getString(R.string.your_move)
             winrateHistory.addLast(winrate)
             scoreLeadHistory.addLast(scoreLead)
+            scheduleAutoSave()
             maybeFinishAfterMove()
             if (humanJustMoved) {
                 humanJustMoved = false
@@ -1290,8 +1621,13 @@ class MainActivity : ComponentActivity() {
      *         resyncs and retries on that instead of silently locking the game.
      */
     private suspend fun applyAiMove(): AiMoveOutcome {
+        clearSearchDisplay()
+        searchDisplayActive = true
         return try {
-            val reply = engine.send("kata-genmove_analyze ${engineColor.lowercaseChar()} 50")
+            // GTP intervals are centiseconds. Request 10 Hz only when search visualization is enabled.
+            val interval = if (aiShowAiPlan) 10 else 50
+            val reply = engine.send("kata-genmove_analyze ${engineColor.lowercaseChar()} $interval rootInfo true") { analysisId = it }
+            invalidateAnalysis()
             if (isErrorReply(reply)) return AiMoveOutcome.FAILED
             val coord = parseCoord(reply)
             when {
@@ -1310,16 +1646,20 @@ class MainActivity : ComponentActivity() {
                     if (v == null || board.isOccupied(v)) return AiMoveOutcome.FAILED
                     board.forcePlay(v, engineColor)
                     lastMove = v
+                    playPlacementSound(v)
                     AiMoveOutcome.PLAYED
                 }
             }
         } catch (e: Exception) {
             AiMoveOutcome.FAILED
+        } finally {
+            clearSearchDisplay()
         }
     }
 
     /** Ends the game because the engine resigned: the human won. */
     private fun finishAsWin() {
+        scheduleAutoSave(force = true)
         gameActive = false
         statusText = getString(R.string.you_won)
         gameOverTitle = getString(R.string.you_won)
@@ -1375,6 +1715,11 @@ class MainActivity : ComponentActivity() {
             pendingHumanMove = null
             return
         }
+        if (focusStudyEnabled) {
+            // Focus study never places a stone: board taps only choose/retarget the deep-search point.
+            selectFocusTarget(vertex)
+            return
+        }
         if (board.currentPlayer == engineColor) {
             pendingHumanMove = null
             return
@@ -1401,19 +1746,35 @@ class MainActivity : ComponentActivity() {
             statusText = getString(R.string.illegal_move, "illegal")
             return
         }
+        invalidateAnalysis()
+        aiTipVertices = emptyList()
         lastMove = vertex
         syncCaptures()
+        // Start the drop sound together with the placement animation instead of when the engine replies.
+        playPlacementSound(vertex)
+        statusText = getString(R.string.thinking)
         lifecycleScope.launch {
             engineBusy.value = true
             try {
+                // Let the stone settle on screen before the engine starts thinking about the reply.
+                // With animations disabled this is zero and the move is handed over immediately.
+                val handoffDelay = BoardMotion.moveHandoffDelayMs(animationsEnabled)
+                if (handoffDelay > 0L) {
+                    // Stop the previous turn's background analysis first: leaving KataGo busy on the
+                    // CPU/GPU while the stone animates steals frame time and makes the drop stutter.
+                    engine.interrupt()
+                    delay(handoffDelay)
+                }
                 val reply = engine.send("play $color ${board.toGtpCoord(vertex)}")
                 if (isErrorReply(reply)) {
                     board.popLast()
                     lastMove = board.moves.lastOrNull()?.takeIf { !it.pass }?.vertex
                     syncCaptures()
                     statusText = getString(R.string.illegal_move, reply.trimEnd())
+                    startHumanPositionAnalysis()
                     return@launch
                 }
+                scheduleAutoSave()
                 humanJustMoved = true
                 if (gameActive) engineMove()
             } catch (e: Exception) {
@@ -1430,13 +1791,17 @@ class MainActivity : ComponentActivity() {
         if (!gameActive || engineBusy.value) return
         if (board.currentPlayer == engineColor) return
         val color = board.currentPlayer
+        invalidateAnalysis()
         board.play(-1, color)
+        aiTipVertices = emptyList()
         lastMove = null
         syncCaptures()
+        statusText = getString(R.string.thinking)
         lifecycleScope.launch {
             engineBusy.value = true
             try {
                 engine.send("play $color pass")
+                scheduleAutoSave()
                 maybeFinishAfterMove()
                 humanJustMoved = true
                 if (gameActive) engineMove()
@@ -1452,12 +1817,15 @@ class MainActivity : ComponentActivity() {
     fun undo() {
         pendingHumanMove = null
         if (!gameActive || engineBusy.value) return
+        invalidateAnalysis()
         lifecycleScope.launch {
             engineBusy.value = true
             try {
                 engine.send("undo")
                 engine.send("undo")
                 board.popTwo()
+                blackRates = WinrateHistory.resize(blackRates, board.moves.size)
+                aiTipVertices = emptyList()
                 lastMove = board.moves.lastOrNull()?.takeIf { !it.pass }?.vertex
                 syncCaptures()
                 // Drop automatic explanations tied to the undone moves; the
@@ -1469,12 +1837,14 @@ class MainActivity : ComponentActivity() {
                 aiCommentary = null
                 winrateHistory.removeLastOrNull()
                 scoreLeadHistory.removeLastOrNull()
-                winrate = winrateHistory.lastOrNull()
+                winrate = blackRates.lastOrNull() ?: winrateHistory.lastOrNull()
                 scoreLead = scoreLeadHistory.lastOrNull()
                 if (gameActive && board.currentPlayer == engineColor) {
                     engineMove()
                 } else {
-                    statusText = getString(R.string.your_move, side())
+                    scheduleAutoSave()
+                    statusText = getString(R.string.your_move)
+                    startHumanPositionAnalysis()
                 }
             } finally {
                 engineBusy.value = false
@@ -1483,6 +1853,12 @@ class MainActivity : ComponentActivity() {
     }
 
     fun newGame() {
+        invalidateAnalysis()
+        resetAutoSaveAnchor(0)
+        undoConfirmSuppressed = false
+        coachSession++
+        aiContainer.coach.cancelPending()
+        clearSearchDisplay()
         gameActive = false
         board.clear()
         lastMove = null
@@ -1493,6 +1869,7 @@ class MainActivity : ComponentActivity() {
         aiCommentary = null
         aiAnalyzing = false
         aiChatHistory = emptyList()
+        aiTipVertices = emptyList()
         pendingAiQuestion = null
         humanJustMoved = false
         aiContainer.mistakeDetector.reset()
@@ -1508,6 +1885,8 @@ class MainActivity : ComponentActivity() {
     private suspend fun maybeFinishAfterMove() {
         val lastTwo = board.moves.takeLast(2)
         if (lastTwo.size == 2 && lastTwo.all { it.pass }) {
+            // Keep the final position even when it falls between two regular checkpoints.
+            scheduleAutoSave(force = true)
             val raw = engine.send("final_score")
             val v = raw.substringAfter("= ").trim()
             gameActive = false
@@ -1552,35 +1931,28 @@ class MainActivity : ComponentActivity() {
 
     // ---- AI subsystem - UI helpers --------------------------------------
 
-    private val aiProviderNames = mapOf(
-        "groq" to "Groq",
-        "google" to "Google Gemini",
-        "openai" to "OpenAI",
-        "anthropic" to "Claude",
-        "deepseek" to "DeepSeek",
-        "moonshot" to "Kimi",
-        "qwen" to "Qwen",
-        "openrouter" to "OpenRouter",
-    )
-
     private fun refreshAiSettingsUi() {
         val s = aiContainer.globalSettings()
         aiSettingsUi = AiSettingsUiState(
-            providers = ProviderFactory.KNOWN_PROVIDER_IDS.map { id ->
+            providers = aiContainer.providerIds().map { id ->
+                val cfg = aiContainer.config(id)
                 val p = aiContainer.registry.get(id)
-                val configured = aiContainer.configStore.hasKey(id)
+                val configured = aiContainer.configStore.hasKey(id) && cfg.enabled
                 AiProviderUi(
                     id = id,
-                    name = aiProviderNames[id] ?: id,
+                    name = cfg.displayName.ifBlank { id },
                     configured = configured,
                     statusLabel = providerStatusLabel(p?.health?.status, configured),
                 )
             },
             global = s,
         )
-        aiShowCommentary = s.showCommentary
-        aiOfflineOnly = s.offlineOnly
+        aiShowCommentary = aiAssistantEnabled && s.showCommentary
         aiShowAiPlan = s.showAiPlan
+        if (!aiShowAiPlan) {
+            searchCandidates = emptyList()
+            aiPlanVertex = null
+        }
     }
 
     private fun providerStatusLabel(status: ProviderStatus?, configured: Boolean): String =
@@ -1599,7 +1971,27 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun updateAiProvider(cfg: AiProviderConfig) {
-        aiContainer.saveProviderConfig(cfg)
+        val normalized = cfg.copy(
+            displayName = cfg.displayName.trim().take(40),
+            baseUrl = cfg.baseUrl.trim(),
+            model = cfg.model.trim(),
+        )
+        val saved = if (normalized.id.isBlank()) {
+            val id = "custom_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            normalized.copy(id = id)
+        } else {
+            normalized
+        }
+        aiContainer.saveProviderConfig(saved)
+        refreshAiSettingsUi()
+    }
+
+    private fun removeAiProvider(providerId: String) {
+        aiContainer.removeProvider(providerId)
+        val global = aiContainer.globalSettings()
+        if (global.preferredProviderId == providerId) {
+            aiContainer.saveGlobalSettings(global.copy(preferredProviderId = "auto"))
+        }
         refreshAiSettingsUi()
     }
 
@@ -1618,15 +2010,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun testAiDraft(cfg: AiProviderConfig) {
+        val draft = if (cfg.id.isBlank()) cfg.copy(id = "draft-preview") else cfg
         lifecycleScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    val provider = ProviderFactory.create(cfg) ?: throw IllegalStateException("unknown provider")
+                    val provider = ProviderFactory.create(draft) ?: throw IllegalStateException("请填写名称、Base URL 和模型 ID")
                     provider.testConnection()
                 }
             }
             outcome.onSuccess { model ->
-                aiContainer.registry.get(cfg.id)?.health?.onSuccess(0)
+                aiContainer.registry.get(draft.id)?.health?.onSuccess(0)
                 refreshAiSettingsUi()
                 Toast.makeText(
                     this@MainActivity,
@@ -1641,7 +2034,7 @@ class MainActivity : ComponentActivity() {
                     is AiException.NetworkError, is AiException.Timeout -> ProviderStatus.NETWORK_ERROR
                     else -> ProviderStatus.ERROR
                 }
-                aiContainer.registry.get(cfg.id)?.health?.onFailure(status)
+                aiContainer.registry.get(draft.id)?.health?.onFailure(status)
                 refreshAiSettingsUi()
                 Toast.makeText(
                     this@MainActivity,
@@ -1652,7 +2045,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Captures the live game and KataGo state for AI tools. Invoked each time
+     * the model calls a tool, so repeated calls during one answer see the
+     * newest analysis stream rather than a stale prompt-time snapshot.
+     */
+    private fun kataGoToolSnapshot(): KataGoToolSnapshot {
+        val records = board.moves.mapIndexed { index, move ->
+            val number = index + 1
+            KataGoMoveRecord(
+                number = number,
+                color = move.color,
+                coord = if (move.pass) "pass" else board.toGtpCoord(move.vertex),
+                winrateBlack = blackRates.getOrNull(number),
+            )
+        }
+        val recordTokens = records.joinToString(" ") { "${it.color} ${it.coord}" }
+        return KataGoToolSnapshot(
+            boardSize = board.size,
+            moveNumber = board.moves.size,
+            sideToMove = board.currentPlayer,
+            humanColor = humanColor(),
+            komi = komiFor(board.size),
+            capturedBlack = capturedBlack,
+            capturedWhite = capturedWhite,
+            boardText = GoAiPromptBuilder.boardToText(
+                boardSize = board.size,
+                grid = board.grid.toList(),
+                moves = recordTokens.split(" ").filter { it.isNotBlank() },
+                currentPlayer = board.currentPlayer,
+                humanColor = humanColor(),
+            ),
+            moves = records,
+            latestInfoLine = lastMistakeInfoLine,
+            analysisMoveNumber = lastAnalysisMoveNumber,
+            winrateBlack = winrate,
+            scoreLeadBlack = scoreLead,
+        )
+    }
+
     private fun askAiQuestion(question: String) {
+        if (!aiAssistantEnabled) return
+        val session = coachSession
         val moveRecord = board.moves.joinToString(" ") {
             "${it.color} ${board.toGtpCoord(it.vertex)}"
         }
@@ -1678,6 +2112,7 @@ class MainActivity : ComponentActivity() {
                 currentPlayer = board.currentPlayer,
                 humanColor = humanColor(),
             ),
+            tools = buildKataGoTools(::kataGoToolSnapshot),
         )
         aiChatHistory = aiChatHistory + AiChatMessage("user", question)
         aiAnalyzing = true
@@ -1685,6 +2120,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val result = aiContainer.coach.answer(question, context)
+                if (!aiAssistantEnabled || session != coachSession) return@launch
                 aiRawRequest = aiContainer.coach.lastRawRequest
                 aiRawResponse = aiContainer.coach.lastRawResponse
                 val answer = if (result.error == null) {
@@ -1712,6 +2148,8 @@ class MainActivity : ComponentActivity() {
     /** Global analysis (guide mode): sends the full board as JSON and lets the
      *  model reason autonomously with no token / reasoning limits. */
     private fun askGlobalQuestion(question: String) {
+        if (!aiAssistantEnabled) return
+        val session = coachSession
         val moveRecord = board.moves.joinToString(" ") {
             "${it.color} ${board.toGtpCoord(it.vertex)}"
         }
@@ -1726,6 +2164,7 @@ class MainActivity : ComponentActivity() {
                 currentPlayer = board.currentPlayer,
                 humanColor = humanColor(),
             ),
+            tools = buildKataGoTools(::kataGoToolSnapshot),
         )
         aiChatHistory = aiChatHistory + AiChatMessage("user", question)
         aiAnalyzing = true
@@ -1733,6 +2172,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val result = aiContainer.coach.answerGlobal(question, context)
+                if (!aiAssistantEnabled || session != coachSession) return@launch
                 aiRawRequest = aiContainer.coach.lastRawRequest
                 aiRawResponse = aiContainer.coach.lastRawResponse
                 val answer = if (result.error == null) {
@@ -1764,6 +2204,8 @@ class MainActivity : ComponentActivity() {
      * practical approximation of the position winrate after the human move.
      */
     private fun detectHumanMistake() {
+        if (!aiAssistantEnabled) return
+        val session = coachSession
         val s = aiContainer.globalSettings()
         if (s.autoAnalysisMode == AiGlobalSettings.AutoAnalysisMode.OFF) return
         val mover = humanColor()
@@ -1782,6 +2224,7 @@ class MainActivity : ComponentActivity() {
         aiAnalyzing = true
         aiContainer.coach.onGameAdvance(moveNumber)
         aiContainer.coach.enqueueExplain(event) { result ->
+            if (!aiAssistantEnabled || session != coachSession) return@enqueueExplain
             aiCommentary = result
             aiAnalyzing = false
             appendCommentaryToChat(result, moveNumber)
@@ -1833,13 +2276,22 @@ class MainActivity : ComponentActivity() {
      * GPU crunching forever.
      */
     private fun startHumanPositionAnalysis() {
-        if (!gameActive) return
-        if (!aiShowCommentary) return
-        if (aiContainer.globalSettings().autoAnalysisMode == AiGlobalSettings.AutoAnalysisMode.OFF) return
+        if (!gameActive || replayingSave || board.currentPlayer == engineColor) return
+        // Local winrate/PV sampling is independent of the optional commentary service.
         humanAnalysisJob?.cancel()
-        engine.sendAsync("kata-search_analyze_cancellable ${humanColor()} 50")
+        val target = focusStudyTarget?.takeIf {
+            focusStudyEnabled && it in board.grid.indices && board.grid[it] == ' '
+        }
+        val focusClause = FocusStudy.gtpClause(target, board.size, focusStudyProbability)
+        val command = buildString {
+            append("kata-search_analyze_cancellable ${humanColor()} 50 rootInfo true")
+            if (focusClause != null) append(' ').append(focusClause)
+        }
+        engine.sendAsync(command) { analysisId = it }
         humanAnalysisJob = lifecycleScope.launch {
-            delay(HUMAN_ANALYSIS_TIMEOUT_MS)
+            // A focused stream gets the full configured thinking-time budget plus a small
+            // safety margin; without a target keep the short background sampling timeout.
+            delay(if (focusClause != null) FOCUS_STUDY_TIMEOUT_MS else HUMAN_ANALYSIS_TIMEOUT_MS)
             engine.interrupt()
         }
     }
@@ -1849,6 +2301,10 @@ class MainActivity : ComponentActivity() {
          *  interrupted (a bare newline), so an idle player does not keep the
          *  GPU computing indefinitely. */
         private const val HUMAN_ANALYSIS_TIMEOUT_MS = 5_000L
+
+        /** Safety cutoff for focus study; KataGo's maxTime setting normally ends the search first. */
+        private const val FOCUS_STUDY_TIMEOUT_MS = 31_000L
+        private const val FOCUS_PROBABILITY_PREF = "focus_study_probability"
     }
 
     private fun parseBestCoord(line: String): String? {
@@ -1966,7 +2422,9 @@ class MainActivity : ComponentActivity() {
                                 icon = { Icon(Icons.Filled.Settings, null) },
                             )
                         },
-                        modifier = Modifier.statusBarsPadding(),
+                        // Edge-to-edge: reserve the keyboard area here so settings/profile inputs
+                        // stay above the IME instead of being covered or panned into a blank gap.
+                        modifier = Modifier.statusBarsPadding().imePadding(),
                         displayMode = NavigationDisplayMode.Top,
                     ) {
                         HorizontalPager(state = pagerState) { page ->
@@ -1978,6 +2436,23 @@ class MainActivity : ComponentActivity() {
                                     forceGpu = forceGpu,
                                     onForceGpuChange = { forceGpu = it },
                                     gpuDisabled = gpuDisabled,
+                                    aiAssistantEnabled = aiAssistantEnabled,
+                                    onAiAssistantEnabledChange = {
+                                        aiAssistantEnabled = it
+                                        coachSession++
+                                        if (!it) aiContainer.coach.cancelPending()
+                                        aiTipVertices = emptyList()
+                                        aiAnalyzing = false
+                                        pendingAiQuestion = null
+                                        refreshAiSettingsUi()
+                                    },
+                                    showStartupLogs = showStartupLogs,
+                                    onShowStartupLogsChange = { showStartupLogs = it },
+                                    onResetGpuCrash = {
+                                        autotuneWatchdog.resetCrashLockout()
+                                        gpuDisabled = false
+                                        settingsRefreshTick++
+                                    },
                                     clvkInstalled = clvkInstalled,
                                     isBuiltinClvk = isBuiltinClvk,
                                     maxVisits = maxVisits,
@@ -1990,10 +2465,35 @@ class MainActivity : ComponentActivity() {
                                     onAnalysisPVLenChange = { analysisPVLen = it },
                                     nnMaxBatchSize = nnMaxBatchSize,
                                     onNnMaxBatchSizeChange = { nnMaxBatchSize = it },
+                                    visitCapContempt = visitCapContempt,
+                                    onVisitCapContemptChange = { visitCapContempt = OpponentVisitCap.normalize(it) },
                                     allowResignation = allowResignation,
                                     onAllowResignationChange = { allowResignation = it },
                                     ponderingEnabled = ponderingEnabled,
                                     onPonderingEnabledChange = { ponderingEnabled = it },
+                                    stoneSoundEnabled = stoneSoundEnabled,
+                                    onStoneSoundEnabledChange = { stoneSoundEnabled = it },
+                                    animationsEnabled = animationsEnabled,
+                                    onAnimationsEnabledChange = { animationsEnabled = it },
+                                    autoSaveEnabled = autoSaveEnabled,
+                                    onAutoSaveEnabledChange = {
+                                        autoSaveEnabled = it
+                                        if (it) {
+                                            scheduleAutoSave(force = true)
+                                        } else {
+                                            cancelAutoSave()
+                                            autoSaveAnchorMoves = autoSaveConfirmedMoves
+                                        }
+                                    },
+                                    autoSaveInterval = autoSaveInterval,
+                                    onAutoSaveIntervalChange = { requested ->
+                                        val normalized = AutoSavePolicy.normalizeInterval(requested)
+                                        if (normalized != autoSaveInterval) {
+                                            autoSaveInterval = normalized
+                                            // A shorter interval may already be due at this position.
+                                            scheduleAutoSave()
+                                        }
+                                    },
                                     autoCopyTuneFiles = autoCopyTuneFiles,
                                     onAutoCopyTuneFilesChange = { autoCopyTuneFiles = it },
                                     themePreference = themePreference,
@@ -2017,6 +2517,7 @@ class MainActivity : ComponentActivity() {
                                     onAiGlobalChange = ::updateAiGlobalSettings,
                                     aiConfigOf = { id -> aiContainer.config(id) },
                                     onAiSaveProvider = ::updateAiProvider,
+                                    onAiDeleteProvider = ::removeAiProvider,
                                     onAiTestProvider = ::testAiProvider,
                                     onAiTestDraft = ::testAiDraft,
                                     personalization = personalization,
@@ -2084,7 +2585,8 @@ class MainActivity : ComponentActivity() {
                         onFinished = ::finishOnboarding,
                     )
                 }
-                LoadingScreen(visible = engineLoading, message = engineLoadingMessage, onCancel = ::cancelEngineLoading)
+                LoadingScreen(visible = engineLoading, message = engineLoadingMessage, onCancel = ::cancelEngineLoading,
+                    showLogs = showStartupLogs, engine = engine)
                 GameOverDialog(
                     visible = showGameOverDialog,
                     title = gameOverTitle,
@@ -2240,8 +2742,9 @@ class MainActivity : ComponentActivity() {
         val context = LocalContext.current
         var showImport by rememberSaveable { mutableStateOf(false) }
         var showNetImport by rememberSaveable { mutableStateOf(false) }
-        var showPlayFor by remember { mutableStateOf<File?>(null) }
-        var showSavePicker by remember { mutableStateOf(false) }
+        var playPath by rememberSaveable { mutableStateOf<String?>(null) }
+        val showPlayFor = playPath?.let { File(it) }
+        var showSavePicker by rememberSaveable { mutableStateOf(false) }
         var saveListTick by remember { mutableStateOf(0) }
         var fileToDelete by remember { mutableStateOf<File?>(null) }
         val deleteFileName = remember { mutableStateOf("") }
@@ -2296,7 +2799,7 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxWidth()
                                     .padding(bottom = 8.dp)
                                     .combinedClickable(
-                                        onClick = { showPlayFor = file },
+                                        onClick = { playPath = file.absolutePath },
                                         onLongClick = { fileToDelete = file },
                                     )
                             ) {
@@ -2311,7 +2814,7 @@ class MainActivity : ComponentActivity() {
                                         Text(formatSize(file.length()))
                                     }
                                     Spacer(Modifier.width(8.dp))
-                                    Button(onClick = { showPlayFor = file }) { Text(stringResource(R.string.action_play)) }
+                                    Button(onClick = { playPath = file.absolutePath }) { Text(stringResource(R.string.action_play)) }
                                 }
                             }
                         }
@@ -2338,21 +2841,23 @@ class MainActivity : ComponentActivity() {
                 onGranted = ::refreshModels,
             )
 
-            PlayDialog(
-                visible = showPlayFor != null,
-                model = showPlayFor?.name ?: "",
-                onDismiss = { showPlayFor = null },
-                onConfirm = { size, color ->
-                    showPlayFor?.let { model ->
-                        startGame(model, size, color)
-                    }
-                    showPlayFor = null
-                },
-                onLoad = {
-                    saveListTick++
-                    showSavePicker = true
-                },
-            )
+            val lastModel = remember { mutableStateOf<File?>(null) }
+            SideEffect { if (showPlayFor != null) lastModel.value = showPlayFor }
+            HomeSubPage(visible = showPlayFor != null) {
+                val selected = showPlayFor ?: lastModel.value ?: return@HomeSubPage
+                PlaySetupPage(
+                    model = selected,
+                    onDismiss = { playPath = null },
+                    onConfirm = { size, color ->
+                        showPlayFor?.let { startGame(it, size, color) }
+                        playPath = null
+                    },
+                    onLoad = {
+                        saveListTick++
+                        showSavePicker = true
+                    },
+                )
+            }
 
             if (showSavePicker) BackHandler { showSavePicker = false }
 
@@ -2372,10 +2877,11 @@ class MainActivity : ComponentActivity() {
                             aiThinkMs0 = saved.aiThinkMs,
                             gameElapsedMs0 = saved.gameElapsedMs,
                             chatHistory0 = saved.chatHistory,
+                            blackWinrates0 = saved.blackWinrates,
                         )
                         Toast.makeText(this@MainActivity, getString(R.string.game_loaded), Toast.LENGTH_SHORT).show()
                     }
-                    showPlayFor = null
+                    playPath = null
                 },
                 onDelete = { saved ->
                     saveStore.delete(saved)
@@ -2404,21 +2910,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            NetImportScreen(
-                visible = showNetImport,
-                onBack = { showNetImport = false },
-            )
+            HomeSubPage(visible = showNetImport) {
+                NetImportContent(onBack = { showNetImport = false })
+            }
         }
     }
 
     @Composable
-    fun NetImportScreen(visible: Boolean, onBack: () -> Unit) {
+    private fun HomeSubPage(visible: Boolean, content: @Composable () -> Unit) {
         AnimatedVisibility(
             visible = visible,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         ) {
-            NetImportContent(onBack = onBack)
+            content()
         }
     }
 
@@ -2771,35 +3276,218 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun PlayDialog(visible: Boolean, model: String, onDismiss: () -> Unit, onConfirm: (Int, String) -> Unit, onLoad: () -> Unit) {
-        var size by remember { mutableIntStateOf(19) }
-        var color by remember { mutableStateOf("black") }
-        val lastModel = remember { mutableStateOf(model) }
-        if (model.isNotEmpty()) lastModel.value = model
-        FluentDialog(visible = visible, onDismiss = onDismiss, title = stringResource(R.string.board_size)) {
-            Text(stringResource(R.string.model_colon, lastModel.value))
-            Spacer(Modifier.height(8.dp))
+    private fun GameTopBar(
+        busy: Boolean,
+        onBack: () -> Unit,
+        onSave: () -> Unit,
+        onNew: () -> Unit,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SubtleButton(onClick = onBack, disabled = busy) { Text(stringResource(R.string.back)) }
+            val capLabel = if (visitCapContempt > 0) stringResource(R.string.visit_cap_badge, visitCapContempt) else null
+            Text("$boardSize ${if (engineMode == "gpu") "· GPU" else "· CPU"}" +
+                if (capLabel != null) " · $capLabel" else "")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(9, 13, 19).forEach { s ->
-                    if (size == s) {
-                        AccentButton(onClick = { size = s }) { Text(s.toString()) }
-                    } else {
-                        SubtleButton(onClick = { size = s }) { Text(s.toString()) }
+                SubtleButton(onClick = onSave, disabled = busy) { Text(stringResource(R.string.save_game)) }
+                SubtleButton(onClick = onNew, disabled = busy) { Text(stringResource(R.string.new_game)) }
+            }
+        }
+    }
+
+    @Composable
+    private fun GameStatusBlock(compact: Boolean = false) {
+        val searchCandidatesSummary = if (aiShowAiPlan && searchCandidates.isNotEmpty()) {
+            val visits = String.format(java.util.Locale.ROOT, "%.0f", searchCandidates.sumOf { it.visits.toDouble() })
+            stringResource(R.string.search_status_inline, statusText, searchCandidates.size, visits)
+        } else {
+            statusText
+        }
+        val passText = if (aiShowAiPlan && searchCandidates.isNotEmpty()) {
+            searchCandidates.firstOrNull { it.vertex == -1 }?.let { pass ->
+                if (showMoveNumbers) stringResource(R.string.search_pass_share,
+                    String.format(java.util.Locale.ROOT, "%.1f%%", pass.probability * 100f))
+                else stringResource(R.string.pass)
+            }
+        } else null
+        Column(Modifier.fillMaxWidth()) {
+            if (!compact || searchCandidatesSummary.isNotBlank()) {
+                Text(searchCandidatesSummary, modifier = Modifier.align(Alignment.CenterHorizontally),
+                    textAlign = TextAlign.Center,
+                    maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!compact) {
+                Spacer(Modifier.height(4.dp))
+                CaptureSummaryRow(Modifier.padding(horizontal = 10.dp))
+            }
+            if (focusStudyEnabled) {
+                // Focus study reuses the same 18dp status slot so live updates never move/resize the board.
+                Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.CenterStart) {
+                    FocusStudyStatusRow(
+                        targetLabel = focusStudyTarget?.let { board.toGtpCoord(it) },
+                        candidate = focusStudyCandidate,
+                        onStop = ::stopFocusStudy,
+                    )
+                }
+            } else if (aiShowAiPlan) {
+                // Reserve the pass-share row even while empty so live search updates never move the board.
+                Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.CenterStart) {
+                    passText?.let { text ->
+                        Text(
+                            text,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            SubtleButton(onClick = { color = if (color == "black") "white" else "black" }) {
-                Text(if (color == "black") stringResource(R.string.you_play_black) else stringResource(R.string.you_play_white))
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                SubtleButton(onClick = onDismiss) { Text(stringResource(R.string.back)) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SubtleButton(onClick = onLoad) { Text(stringResource(R.string.load_game)) }
-                    AccentButton(onClick = { onConfirm(size, color) }) { Text(stringResource(R.string.action_play)) }
+        }
+    }
+
+    /** Balanced black/white capture counters for the landscape information rail. */
+    @Composable
+    private fun CaptureSummaryRow(modifier: Modifier = Modifier) {
+        Row(
+            modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CaptureChip('B', capturedBlack, Modifier.weight(1f))
+            CaptureChip('W', capturedWhite, Modifier.weight(1f))
+        }
+    }
+
+    @Composable
+    private fun CaptureChip(color: Char, count: Int, modifier: Modifier) {
+        val description = stringResource(if (color == 'B') R.string.cap_black else R.string.cap_white, count)
+        Row(
+            modifier.height(28.dp).clip(RoundedCornerShape(8.dp))
+                .background(FluentTheme.colors.controlAlt.secondary)
+                .semantics { contentDescription = description }
+                .padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(13.dp).clip(CircleShape).background(stoneColor(color))
+                    .border(1.dp, if (color == 'B') Color(0xFF777777) else Color(0xFF999999), CircleShape)
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(stringResource(R.string.capture_badge, count), fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+
+    @Composable
+    private fun GameBoardStage(busy: Boolean, modifier: Modifier = Modifier) {
+        val plan = aiPlanVertex
+        val focusing = focusStudyEnabled && !busy && board.currentPlayer != engineColor
+        BoardView(
+            board = board,
+            lastMove = lastMove,
+            previewVertex = pendingHumanMove,
+            aiPlanVertex = if (aiShowAiPlan && busy &&
+                board.currentPlayer == engineColor &&
+                plan != null && board.grid[plan] == ' '
+            ) plan else null,
+            onTap = { vertex -> onBoardTap(vertex) },
+            // Suggestions returned by auto-analysis (or a user question) belong on the board in both
+            // commentary and guide modes. Stale tips are cleared on every position change.
+            tipVertices = if (aiShowCommentary) aiTipVertices else emptyList(),
+            showMoveNumbers = showMoveNumbers,
+            searchCandidates = when {
+                aiShowAiPlan && busy && board.currentPlayer == engineColor -> searchCandidates
+                // While picking a focus point, show live candidate ghosts; after picking, only the amber target remains.
+                focusing && focusStudyTarget == null -> searchCandidates
+                else -> emptyList()
+            },
+            focusVertex = if (focusing) focusStudyTarget else null,
+            outerPadding = personalization.boardSpacing.dp,
+            animationsEnabled = animationsEnabled,
+            modifier = modifier.then(
+                if (personalization.hasBackground) {
+                    Modifier.graphicsLayer { alpha = personalization.boardAlpha }
+                } else {
+                    Modifier
                 }
+            ),
+        )
+    }
+
+    @Composable
+    private fun GameActionRow(
+        busy: Boolean,
+        tools: @Composable () -> Unit = {},
+        onPass: () -> Unit = { humanPass() },
+        onUndo: () -> Unit = { undo() },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(onClick = onPass, modifier = Modifier.weight(1f), disabled = busy) {
+                Text(stringResource(R.string.pass))
             }
+            SubtleButton(onClick = onUndo, modifier = Modifier.weight(1f), disabled = busy) {
+                Text(stringResource(R.string.undo))
+            }
+            tools()
+        }
+    }
+
+    /** Compact right-hand pane for unfolded/tablet/landscape windows: board stays visible while AI updates. */
+    @Composable
+    private fun GameWideSidePanel(
+        busy: Boolean,
+        guideMode: Boolean,
+        onToggleGuide: (Boolean) -> Unit,
+        landscape: Boolean = false,
+        tools: @Composable () -> Unit = {},
+        onPass: () -> Unit = { humanPass() },
+        onUndo: () -> Unit = { undo() },
+    ) {
+        val scroll = rememberScrollState()
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).then(
+                if (landscape) Modifier else Modifier.padding(bottom = 8.dp)
+            ),
+        ) {
+            if (!landscape) Spacer(Modifier.height(8.dp))
+            if (landscape) {
+                GameActionRow(busy, onPass = onPass, onUndo = onUndo)
+                Spacer(Modifier.height(8.dp))
+            }
+            GameStatusBlock(compact = landscape)
+            Spacer(Modifier.height(8.dp))
+            if (gameActive && aiShowCommentary) {
+                AiCommentaryPanel(
+                    commentary = aiCommentary,
+                    loading = aiAnalyzing,
+                    visible = true,
+                    chatHistory = aiChatHistory,
+                    pendingQuestion = pendingAiQuestion,
+                    guideMode = guideMode,
+                    onToggleGuide = onToggleGuide,
+                    onAskQuestion = ::askAiQuestion,
+                    onClearChat = {
+                        aiChatHistory = emptyList()
+                        aiTipVertices = emptyList()
+                    },
+                    compactHeader = landscape,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            if (gameActive && !landscape) {
+                PkWinrateBar()
+                Spacer(Modifier.height(8.dp))
+            }
+            if (!landscape) GameActionRow(busy, tools, onPass = onPass, onUndo = onUndo)
         }
     }
 
@@ -2807,21 +3495,45 @@ class MainActivity : ComponentActivity() {
     fun GameScreen() {
         val busy by engineBusy.collectAsState()
         var showExitConfirm by remember { mutableStateOf(false) }
+        var showNewConfirm by remember { mutableStateOf(false) }
+        var showLogs by rememberSaveable { mutableStateOf(false) }
+        var showReview by rememberSaveable { mutableStateOf(false) }
+        var showPassConfirm by remember { mutableStateOf(false) }
+        var showUndoConfirm by remember { mutableStateOf(false) }
+        var undoDontAskAgain by remember { mutableStateOf(false) }
+        val requestPass: () -> Unit = { if (!busy) showPassConfirm = true }
+        val requestUndo: () -> Unit = {
+            if (!busy) {
+                if (undoConfirmSuppressed) {
+                    undo()
+                } else {
+                    undoDontAskAgain = false
+                    showUndoConfirm = true
+                }
+            }
+        }
+        val tools: @Composable () -> Unit = {
+            val focusAvailable = gameActive && !busy && !replayingSave && board.currentPlayer != engineColor
+            BoardTools(showMoveNumbers, ::updateShowMoveNumbers, review = {
+                if (!busy && currentPv.isEmpty()) startHumanPositionAnalysis()
+                showReview = true
+            }, logs = { showLogs = true },
+                focusActive = focusStudyEnabled,
+                focusAvailable = focusAvailable || focusStudyEnabled,
+                onFocus = { if (focusStudyEnabled) stopFocusStudy() else requestFocusStudy() },
+            )
+        }
         var guideMode by remember { mutableStateOf(false) }
         val pagerState = rememberPagerState(pageCount = { 2 })
 
-        BackHandler(enabled = gameActive) {
+        BackHandler(enabled = gameActive && !showLogs && !showReview) {
             if (guideMode) {
                 guideMode = false
+            } else if (focusStudyEnabled) {
+                stopFocusStudy()
             } else if (!busy) {
                 showExitConfirm = true
             }
-        }
-        LaunchedEffect(guideMode) {
-            pagerState.animateScrollToPage(
-                if (guideMode) 1 else 0,
-                animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-            )
         }
 
         LaunchedEffect(gameActive) {
@@ -2837,100 +3549,197 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SubtleButton(onClick = { if (!busy) showExitConfirm = true }, disabled = busy) { Text(stringResource(R.string.back)) }
-                Text("${boardSize} ${if (engineMode == "gpu") "· GPU" else "· CPU"}")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SubtleButton(onClick = { saveGame() }, disabled = busy) { Text(stringResource(R.string.save_game)) }
-                    SubtleButton(onClick = { newGame() }, disabled = busy) { Text(stringResource(R.string.new_game)) }
-                }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Use the real Compose window constraints, so unfolding, folding, rotation and multi-window
+            // all switch layout without relying on a particular Samsung hinge/device model.
+            val twoPane = GameLayoutPolicy.modeFor(maxWidth.value, maxHeight.value) == GameLayoutMode.TWO_PANE
+            val landscape = twoPane && maxWidth > maxHeight
+            LaunchedEffect(guideMode, twoPane) {
+                if (!twoPane) pagerState.animateScrollToPage(if (guideMode) 1 else 0,
+                    animationSpec = tween(360, easing = FastOutSlowInEasing))
             }
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.weight(1f),
-                userScrollEnabled = guideMode,
-            ) { page ->
-                if (page == 0) {
-                    Column(Modifier.fillMaxSize()) {
-                        Text(statusText, modifier = Modifier.align(Alignment.CenterHorizontally))
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+            val railWidth = ((maxWidth - maxHeight) / 2).coerceAtLeast(minOf(150.dp, maxWidth * .27f))
+            // Landscape needs only the status-bar safe inset; portrait keeps all gesture/navigation insets.
+            Column(Modifier.fillMaxSize().then(
+                if (landscape) Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()
+            )) {
+                if (!landscape) GameTopBar(
+                    busy = busy,
+                    onBack = {
+                        if (guideMode) guideMode = false else if (!busy) showExitConfirm = true
+                    },
+                    onSave = { saveGame() },
+                    onNew = { showNewConfirm = true },
+                )
+                if (twoPane) {
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
+                        if (landscape) {
+                            Column(Modifier.width(railWidth).fillMaxHeight().verticalScroll(rememberScrollState())
+                                .padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    SubtleButton(onClick = { if (guideMode) guideMode = false else showExitConfirm = true }, disabled = busy) {
+                                        Text(stringResource(R.string.back))
+                                    }
+                                    val capLabel = if (visitCapContempt > 0) stringResource(R.string.visit_cap_badge, visitCapContempt) else null
+                                    Text("$boardSize · ${engineMode.uppercase()}" +
+                                        if (capLabel != null) " · $capLabel" else "", style = FluentTheme.typography.caption,
+                                        modifier = Modifier.padding(end = 4.dp))
+                                }
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { tools() }
+                                PkWinrateBar(compact = true)
+                                CaptureSummaryRow()
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    SubtleButton(onClick = { saveGame() }, disabled = busy, modifier = Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.save_game))
+                                    }
+                                    SubtleButton(onClick = { showNewConfirm = true }, disabled = busy, modifier = Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.new_game))
+                                    }
+                                }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Text(stringResource(R.string.cap_black, capturedBlack))
-                            Text(stringResource(R.string.cap_white, capturedWhite))
+                            GameBoardStage(busy = busy, modifier = Modifier.fillMaxWidth().weight(1f))
                         }
-                        Spacer(Modifier.height(8.dp))
-                        val plan = aiPlanVertex
-                        BoardView(
-                            board = board,
-                            lastMove = lastMove,
-                            previewVertex = pendingHumanMove,
-                            aiPlanVertex = if (aiShowAiPlan && engineBusy.value &&
-                                board.currentPlayer == engineColor &&
-                                plan != null && board.grid[plan] == ' '
-                            ) plan else null,
-                            onTap = { vertex -> onBoardTap(vertex) },
-                            tipVertices = if (guideMode) aiTipVertices else emptyList(),
-                            modifier = if (personalization.hasBackground) Modifier.graphicsLayer { alpha = personalization.boardAlpha } else Modifier,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { humanPass() }, modifier = Modifier.weight(1f), disabled = busy) {
-                                Text(stringResource(R.string.pass))
-                            }
-                            SubtleButton(onClick = { undo() }, modifier = Modifier.weight(1f), disabled = busy) {
-                                Text(stringResource(R.string.undo))
-                            }
-                        }
-                        if (busy) {
-                            Text(
-                                stringResource(R.string.thinking),
-                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (gameActive) {
-                            AnimatedVisibility(
-                                visible = !guideMode && aiShowCommentary,
-                                enter = fadeIn(tween(450, easing = FastOutSlowInEasing)) + slideInVertically(tween(450, easing = FastOutSlowInEasing)) { it / 2 },
-                                exit = fadeOut(tween(350, easing = FastOutSlowInEasing)) + slideOutVertically(tween(350, easing = FastOutSlowInEasing)) { it / 2 },
-                            ) {
-                                AiCommentaryPanel(
+                        Column((if (landscape) Modifier.width(railWidth) else Modifier.weight(1f)).fillMaxHeight()) {
+                            if (guideMode && !landscape) {
+                                AiGuideScreen(
                                     commentary = aiCommentary,
                                     loading = aiAnalyzing,
-                                    visible = true,
-                                    offlineMode = aiOfflineOnly,
                                     chatHistory = aiChatHistory,
                                     pendingQuestion = pendingAiQuestion,
                                     guideMode = guideMode,
                                     onToggleGuide = { guideMode = it },
-                                    onAskQuestion = ::askAiQuestion,
-                                    onClearChat = { aiChatHistory = emptyList() },
+                                    onAskQuestion = ::askGlobalQuestion,
+                                    onClearChat = {
+                                        aiChatHistory = emptyList()
+                                        aiTipVertices = emptyList()
+                                    },
+                                    rawRequest = aiRawRequest,
+                                    rawResponse = aiRawResponse,
+                                )
+                            } else if (!guideMode) {
+                                GameWideSidePanel(
+                                    busy = busy,
+                                    guideMode = guideMode,
+                                    onToggleGuide = { guideMode = it },
+                                    landscape = landscape,
+                                    tools = tools,
+                                    onPass = requestPass,
+                                    onUndo = requestUndo,
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            PkWinrateBar()
-                            Spacer(Modifier.height(8.dp))
                         }
                     }
                 } else {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.weight(1f),
+                        userScrollEnabled = guideMode,
+                    ) { page ->
+                        if (page == 0) {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                // The board size depends only on the page's stable constraints, never on changing
+                                // status text or AI commentary, so a move can no longer make it grow or shrink.
+                                val boardSide = minOf(maxWidth, maxOf(180.dp, maxHeight - 216.dp))
+                                Column(Modifier.fillMaxSize()) {
+                                    GameStatusBlock()
+                                    Spacer(Modifier.height(4.dp))
+                                    GameBoardStage(
+                                        busy = busy,
+                                        modifier = Modifier.size(boardSide).align(Alignment.CenterHorizontally),
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    GameActionRow(busy, tools, onPass = requestPass, onUndo = requestUndo)
+                                    if (gameActive) {
+                                        // Commentary gets the remaining height and scrolls inside it; its loading
+                                        // indicator, bubbles and AI replies can no longer resize the board above.
+                                        Box(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp)) {
+                                            androidx.compose.animation.AnimatedVisibility(
+                                                visible = !guideMode && aiShowCommentary,
+                                                enter = fadeIn(tween(450, easing = FastOutSlowInEasing)) + slideInVertically(tween(450, easing = FastOutSlowInEasing)) { it / 2 },
+                                                exit = fadeOut(tween(350, easing = FastOutSlowInEasing)) + slideOutVertically(tween(350, easing = FastOutSlowInEasing)) { it / 2 },
+                                                modifier = Modifier.fillMaxSize(),
+                                            ) {
+                                                Column(
+                                                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                                ) {
+                                                    AiCommentaryPanel(
+                                                        commentary = aiCommentary,
+                                                        loading = aiAnalyzing,
+                                                        visible = true,
+                                                        chatHistory = aiChatHistory,
+                                                        pendingQuestion = pendingAiQuestion,
+                                                        guideMode = guideMode,
+                                                        onToggleGuide = { guideMode = it },
+                                                        onAskQuestion = ::askAiQuestion,
+                                                        onClearChat = {
+                                                            aiChatHistory = emptyList()
+                                                            aiTipVertices = emptyList()
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        PkWinrateBar()
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+                                }
+                            }
+                        } else {
+                            AiGuideScreen(
+                                commentary = aiCommentary,
+                                loading = aiAnalyzing,
+                                chatHistory = aiChatHistory,
+                                pendingQuestion = pendingAiQuestion,
+                                guideMode = guideMode,
+                                onToggleGuide = { guideMode = it },
+                                onAskQuestion = ::askGlobalQuestion,
+                                onClearChat = {
+                                    aiChatHistory = emptyList()
+                                    aiTipVertices = emptyList()
+                                },
+                                rawRequest = aiRawRequest,
+                                rawResponse = aiRawResponse,
+                            )
+                        }
+                    }
+                }
+            }
+            // In landscape the guide opens its own full-screen page (as on portrait), rather than
+            // squeezing the conversation into the narrow analysis rail beside the board.
+            AnimatedVisibility(
+                visible = landscape && guideMode,
+                enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(180)),
+                exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(160)),
+            ) {
+                Box(
+                    Modifier.fillMaxSize().background(FluentTheme.colors.background.mica.base)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope { while (true) { awaitPointerEvent() } }
+                        }
+                        .safeDrawingPadding()
+                ) {
                     AiGuideScreen(
                         commentary = aiCommentary,
                         loading = aiAnalyzing,
-                        offlineMode = aiOfflineOnly,
                         chatHistory = aiChatHistory,
                         pendingQuestion = pendingAiQuestion,
                         guideMode = guideMode,
                         onToggleGuide = { guideMode = it },
                         onAskQuestion = ::askGlobalQuestion,
-                        onClearChat = { aiChatHistory = emptyList() },
+                        onClearChat = {
+                            aiChatHistory = emptyList()
+                            aiTipVertices = emptyList()
+                        },
                         rawRequest = aiRawRequest,
                         rawResponse = aiRawResponse,
                     )
@@ -2938,6 +3747,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        GameReviewScreen(showReview, boardSize, board.moves.toList(), blackRates, currentPv) { showReview = false }
+        EngineDiagnosticsScreen(showLogs, engine) { showLogs = false }
+        FocusStudySetupDialog(
+            visible = showFocusStudyDialog,
+            initialProbability = focusStudyProbability,
+            onDismiss = ::dismissFocusStudyDialog,
+            onStart = ::beginFocusStudy,
+        )
         ContentDialog(
             title = stringResource(R.string.exit_game_confirm_title),
             visible = showExitConfirm,
@@ -2955,10 +3772,72 @@ class MainActivity : ComponentActivity() {
                 Text(stringResource(R.string.exit_game_confirm_message))
             },
         )
+        ContentDialog(
+            title = stringResource(R.string.new_game_confirm_title),
+            visible = showNewConfirm,
+            size = DialogSize.Max,
+            primaryButtonText = stringResource(R.string.new_game_confirm_primary),
+            closeButtonText = stringResource(R.string.new_game_confirm_close),
+            onButtonClick = { button ->
+                showNewConfirm = false
+                when (button) {
+                    ContentDialogButton.Primary -> if (!busy) newGame()
+                    else -> {}
+                }
+            },
+            content = {
+                Text(stringResource(R.string.new_game_confirm_message))
+            },
+        )
+        ContentDialog(
+            title = stringResource(R.string.pass_confirm_title),
+            visible = showPassConfirm,
+            size = DialogSize.Max,
+            primaryButtonText = stringResource(R.string.pass),
+            closeButtonText = stringResource(R.string.cancel),
+            onButtonClick = { button ->
+                showPassConfirm = false
+                when (button) {
+                    ContentDialogButton.Primary -> if (!busy) humanPass()
+                    else -> {}
+                }
+            },
+            content = {
+                Text(stringResource(R.string.pass_confirm_message))
+            },
+        )
+        ContentDialog(
+            title = stringResource(R.string.undo_confirm_title),
+            visible = showUndoConfirm,
+            size = DialogSize.Max,
+            primaryButtonText = stringResource(R.string.undo),
+            closeButtonText = stringResource(R.string.cancel),
+            onButtonClick = { button ->
+                showUndoConfirm = false
+                when (button) {
+                    ContentDialogButton.Primary -> {
+                        if (undoDontAskAgain) undoConfirmSuppressed = true
+                        if (!busy) undo()
+                    }
+                    else -> {}
+                }
+            },
+            content = {
+                Column {
+                    Text(stringResource(R.string.undo_confirm_message))
+                    Spacer(Modifier.height(12.dp))
+                    CheckBox(
+                        undoDontAskAgain,
+                        stringResource(R.string.undo_confirm_dont_ask),
+                        onCheckStateChange = { undoDontAskAgain = it },
+                    )
+                }
+            },
+        )
     }
 
     @Composable
-    private fun PkWinrateBar() {
+    private fun PkWinrateBar(compact: Boolean = false) {
         val humanColor = if (engineColor == 'W') 'B' else 'W'
         val aiColor = engineColor
         val dark = when (themePreference) {
@@ -2973,14 +3852,19 @@ class MainActivity : ComponentActivity() {
         }
         val humanPctText = formatWinratePct(humanWin)
         val aiPctText = formatWinratePct(1f - humanWin)
+        val players: @Composable RowScope.() -> Unit = {
+            PkSide(humanColor, false, humanThinkMs, dark, Modifier.weight(1f))
+            PkSide(aiColor, true, aiThinkMs, dark, Modifier.weight(1f))
+        }
+        if (compact) Row(Modifier.fillMaxWidth(), content = players)
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 6.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PkSide(
+            if (!compact) PkSide(
                 color = humanColor,
-                name = getString(R.string.player_name),
+                isAi = false,
                 thinkMs = humanThinkMs,
                 dark = dark,
                 modifier = Modifier.weight(1f),
@@ -3019,6 +3903,8 @@ class MainActivity : ComponentActivity() {
                 Text(
                     stringResource(R.string.ai_moves_score, board.moves.size, leadText),
                     fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
                 Text(
@@ -3027,9 +3913,9 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }
-            PkSide(
+            if (!compact) PkSide(
                 color = aiColor,
-                name = getString(R.string.ai_name),
+                isAi = true,
                 thinkMs = aiThinkMs,
                 dark = dark,
                 modifier = Modifier.weight(1f),
@@ -3038,23 +3924,9 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun PkSide(color: Char, name: String, thinkMs: Long, dark: Boolean, modifier: Modifier) {
+    private fun PkSide(color: Char, isAi: Boolean, thinkMs: Long, dark: Boolean, modifier: Modifier) {
         Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape)
-                    .background(stoneColor(color))
-                    .border(2.dp, stoneBorder(color, dark), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Person,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = if (color == 'B') Color.White else Color(0xFF444444),
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            PlayerIdentity(isAi)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape)
                     .background(stoneColor(color))

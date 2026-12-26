@@ -15,6 +15,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -101,7 +102,12 @@ struct cvk_device : public _cl_device_id,
         return m_properties.limits;
     }
     cvk_platform* platform() const { return m_platform; }
-    const char* name() const { return m_properties.deviceName; }
+    const char* name() const {
+        if (!config.device_name.set) {
+            return m_properties.deviceName;
+        }
+        return config.device_name().c_str();
+    }
     uint32_t vendor_id() const { return m_properties.vendorID; }
     std::string vendor() const;
 
@@ -251,7 +257,13 @@ struct cvk_device : public _cl_device_id,
         cvk_info("Using %u%% of total memory size",
                  config.percentage_of_available_memory_reported());
 
-        return size * percentage_of_available_memory_reported;
+        // Min memory as per OpenCL specification (128MB for FULL_PROFILE)
+        uint64_t specMinGlobalMemSz = 128 * 1024 * 1024ULL;
+
+        return std::max(
+            (uint64_t)(size * percentage_of_available_memory_reported) &
+                ~(uint64_t)0x3,
+            specMinGlobalMemSz);
     }
 
     uint64_t max_mem_alloc_size() const {
@@ -301,9 +313,7 @@ struct cvk_device : public _cl_device_id,
         return m_clvk_properties->global_mem_cache_size();
     }
 
-    cl_uint max_compute_units() const {
-        return m_clvk_properties->max_compute_units();
-    }
+    cl_uint max_compute_units() const { return m_max_compute_units; }
 
     cl_uint max_samplers() const {
         // There are only 20 different possible samplers in OpenCL 1.2, cap the
@@ -450,6 +460,18 @@ struct cvk_device : public _cl_device_id,
 
     bool supports_subgroups() const { return m_has_subgroups_support; }
 
+    bool supports_subgroup_ifp() const { return m_has_subgroup_ifp_support; }
+
+    bool supports_subgroup_uniform_control_flow() const {
+        return vulkan_spirv_env() >= SPV_ENV_VULKAN_1_1 &&
+               is_vulkan_extension_enabled(
+                   VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_EXTENSION_NAME) &&
+               m_features_subgroup_uniform_control_flow
+                   .shaderSubgroupUniformControlFlow &&
+               (m_subgroup_properties.supportedStages &
+                VK_SHADER_STAGE_COMPUTE_BIT);
+    }
+
     bool supports_subgroup_rotate() const {
 #ifdef VK_VERSION_1_4
         return m_subgroup_properties.supportedOperations &
@@ -478,6 +500,43 @@ struct cvk_device : public _cl_device_id,
         return m_features_vulkan_memory_model.vulkanMemoryModelDeviceScope;
     }
 
+    cl_device_fp_atomic_capabilities_ext single_fp_atomic_capabilities() const {
+        cl_device_fp_atomic_capabilities_ext caps =
+            CL_DEVICE_GLOBAL_FP_ATOMIC_LOAD_STORE_EXT |
+            CL_DEVICE_LOCAL_FP_ATOMIC_LOAD_STORE_EXT;
+        if (m_features_shader_atomic_float.shaderBufferFloat32AtomicAdd) {
+            caps |= CL_DEVICE_GLOBAL_FP_ATOMIC_ADD_EXT;
+        }
+        if (m_features_shader_atomic_float.shaderSharedFloat32AtomicAdd) {
+            caps |= CL_DEVICE_LOCAL_FP_ATOMIC_ADD_EXT;
+        }
+        return caps;
+    }
+
+    cl_device_fp_atomic_capabilities_ext double_fp_atomic_capabilities() const {
+        if (!supports_fp64()) {
+            return 0;
+        }
+        cl_device_fp_atomic_capabilities_ext caps = 0;
+        if (m_features_shader_atomic_float.shaderBufferFloat64Atomics) {
+            caps |= CL_DEVICE_GLOBAL_FP_ATOMIC_LOAD_STORE_EXT;
+        }
+        if (m_features_shader_atomic_float.shaderSharedFloat64Atomics) {
+            caps |= CL_DEVICE_LOCAL_FP_ATOMIC_LOAD_STORE_EXT;
+        }
+        if (m_features_shader_atomic_float.shaderBufferFloat64AtomicAdd) {
+            caps |= CL_DEVICE_GLOBAL_FP_ATOMIC_ADD_EXT;
+        }
+        if (m_features_shader_atomic_float.shaderSharedFloat64AtomicAdd) {
+            caps |= CL_DEVICE_LOCAL_FP_ATOMIC_ADD_EXT;
+        }
+        return caps;
+    }
+
+    cl_device_fp_atomic_capabilities_ext half_fp_atomic_capabilities() const {
+        return 0;
+    }
+
     bool compiler_available() const {
 #ifdef COMPILER_AVAILABLE
         return true;
@@ -491,6 +550,12 @@ struct cvk_device : public _cl_device_id,
     }
     CHECK_RETURN const std::vector<cl_name_version>& extensions() const {
         return m_extensions;
+    }
+    bool is_extension_enabled(const char* ext) const {
+        return std::find_if(m_extensions.begin(), m_extensions.end(),
+                            [ext](const cl_name_version& v) {
+                                return strcmp(v.name, ext) == 0;
+                            }) != m_extensions.end();
     }
 
     /// Returns true if the device supports the given SPIR-V capability.
@@ -639,10 +704,11 @@ struct cvk_device : public _cl_device_id,
 
     CHECK_RETURN bool has_timer_support() const { return m_has_timer_support; }
 
+    CHECK_RETURN cl_int get_host_timer(cl_ulong* ts) const;
     CHECK_RETURN cl_int get_device_host_timer(cl_ulong* dev_ts,
                                               cl_ulong* host_ts) const;
-    CHECK_RETURN cl_int update_device_host_timer();
-    cl_int device_timer_to_host(cl_ulong dev, cl_ulong& host);
+    cl_int device_timer_to_host(cl_ulong start_dev, cl_ulong end_dev,
+                                cl_ulong& start_host, cl_ulong& end_host);
 
     uint64_t timestamp_to_ns(uint64_t ts) const {
         double ns_per_tick = vulkan_limits().timestampPeriod;
@@ -718,14 +784,23 @@ struct cvk_device : public _cl_device_id,
         return config.physical_addressing();
     }
 
+    bool has_denorm_support(const std::string& width,
+                            bool device_supports) const {
+        return config.denorm_support_masked().count(width) == 0 &&
+               (config.denorm_support().count(width) > 0 || device_supports);
+    }
+
     bool supports_denorm_preserve_16() const {
-        return m_float_controls_properties.shaderDenormPreserveFloat16;
+        return has_denorm_support(
+            "16", m_float_controls_properties.shaderDenormPreserveFloat16);
     }
     bool supports_denorm_preserve_32() const {
-        return m_float_controls_properties.shaderDenormPreserveFloat32;
+        return has_denorm_support(
+            "32", m_float_controls_properties.shaderDenormPreserveFloat32);
     }
     bool supports_denorm_preserve_64() const {
-        return m_float_controls_properties.shaderDenormPreserveFloat64;
+        return has_denorm_support(
+            "64", m_float_controls_properties.shaderDenormPreserveFloat64);
     }
     bool supports_denorm_ftz_16() const {
         return m_float_controls_properties.shaderDenormFlushToZeroFloat16;
@@ -735,6 +810,19 @@ struct cvk_device : public _cl_device_id,
     }
     bool supports_denorm_ftz_64() const {
         return m_float_controls_properties.shaderDenormFlushToZeroFloat64;
+    }
+
+    bool supports_signed_zero_inf_nan_preserve_16() const {
+        return m_float_controls_properties
+            .shaderSignedZeroInfNanPreserveFloat16;
+    }
+    bool supports_signed_zero_inf_nan_preserve_32() const {
+        return m_float_controls_properties
+            .shaderSignedZeroInfNanPreserveFloat32;
+    }
+    bool supports_signed_zero_inf_nan_preserve_64() const {
+        return m_float_controls_properties
+            .shaderSignedZeroInfNanPreserveFloat64;
     }
 
     const std::string& get_device_specific_compile_options() const {
@@ -775,6 +863,7 @@ private:
     CHECK_RETURN bool init_queues(uint32_t* num_queues, uint32_t* queue_family);
     CHECK_RETURN bool init_extensions();
     void init_clvk_runtime_behaviors();
+    void init_max_compute_units();
     void init_vulkan_properties(VkInstance instance);
     void init_driver_behaviors();
     void init_features(VkInstance instance);
@@ -805,6 +894,8 @@ private:
     VkPhysicalDevicePCIBusInfoPropertiesEXT m_pci_bus_info_properties;
     VkPhysicalDeviceShaderIntegerDotProductProperties
         m_integer_dot_product_properties{};
+    VkPhysicalDeviceShaderCoreBuiltinsPropertiesARM
+        m_shader_core_builtins_properties{};
     // Vulkan features
     VkPhysicalDeviceFeatures2 m_features{};
     VkPhysicalDeviceVariablePointerFeatures m_features_variable_pointer{};
@@ -826,6 +917,11 @@ private:
         m_features_shader_integer_dot_product{};
     VkPhysicalDeviceGlobalPriorityQueryFeaturesKHR
         m_features_queue_global_priority{};
+    VkPhysicalDeviceShaderFmaFeaturesKHR m_features_shader_fma{};
+    VkPhysicalDeviceShaderAtomicFloatFeaturesEXT
+        m_features_shader_atomic_float{};
+    VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR
+        m_features_subgroup_uniform_control_flow{};
 
     VkDevice m_dev = VK_NULL_HANDLE;
     std::vector<const char*> m_vulkan_device_extensions;
@@ -866,9 +962,9 @@ private:
     bool m_has_fp16_support{};
     bool m_has_int8_support{};
     bool m_has_subgroups_support{};
+    bool m_has_subgroup_ifp_support{};
     bool m_has_subgroup_size_selection{};
 
-    CHECK_RETURN cl_int update_device_host_timer_no_lock();
     std::mutex m_sync_mutex;
     cl_ulong m_sync_host{};
     cl_ulong m_sync_dev{};
@@ -876,6 +972,7 @@ private:
     spv_target_env m_vulkan_spirv_env;
 
     std::unique_ptr<cvk_device_properties> m_clvk_properties;
+    cl_uint m_max_compute_units{};
 
     TRACE_TRACK_VAR(device_track);
 };

@@ -3,6 +3,7 @@ package com.chuishui.katago.ai.provider.openai
 import com.chuishui.katago.ai.model.AiCapabilities
 import com.chuishui.katago.ai.model.AiRequest
 import com.chuishui.katago.ai.model.AiResponse
+import com.chuishui.katago.ai.model.AiToolCall
 import com.chuishui.katago.ai.model.ResponseFormat
 import com.chuishui.katago.ai.provider.AiException
 import com.chuishui.katago.ai.provider.AiHttpClient
@@ -19,9 +20,9 @@ import org.json.JSONObject
  * [OpenAiCompatibleConfig] — no HTTP code is duplicated.
  */
 open class OpenAiCompatibleProvider(
-    private val config: OpenAiCompatibleConfig,
+    protected val config: OpenAiCompatibleConfig,
     override val capabilities: AiCapabilities = AiCapabilities(),
-    private val httpClient: AiHttpClient = com.chuishui.katago.ai.provider.HttpUrlConnectionClient(),
+    protected val httpClient: AiHttpClient = com.chuishui.katago.ai.provider.HttpUrlConnectionClient(),
 ) : AiProvider {
 
     override val id: String get() = config.providerId
@@ -60,7 +61,14 @@ open class OpenAiCompatibleProvider(
     protected open fun buildBody(request: AiRequest, model: String): String {
         val root = JSONObject()
         root.put("model", model)
-        root.put(if (config.useMaxCompletionTokens) "max_completion_tokens" else "max_tokens", request.maxTokens)
+        val tokenField = if (config.useMaxCompletionTokens &&
+            (!config.modernTokenFieldForReasoningOnly || model.lowercase().startsWith("gpt-5"))
+        ) {
+            "max_completion_tokens"
+        } else {
+            "max_tokens"
+        }
+        root.put(tokenField, request.maxTokens)
         if (config.supportsTemperature) root.put("temperature", request.temperature)
         request.reasoningEffort?.let { root.put("reasoning_effort", it) }
 
@@ -69,13 +77,60 @@ open class OpenAiCompatibleProvider(
             messages.put(JSONObject().put("role", "system").put("content", request.systemPrompt))
         }
         request.history.forEach { turn ->
-            if (turn.content.isNotBlank()) {
-                messages.put(JSONObject().put("role", turn.role).put("content", turn.content))
+            when {
+                turn.role == "tool" -> {
+                    messages.put(
+                        JSONObject()
+                            .put("role", "tool")
+                            .put("tool_call_id", turn.toolCallId ?: "")
+                            .put("content", turn.content),
+                    )
+                }
+                turn.toolCalls.isNotEmpty() -> {
+                    val calls = JSONArray()
+                    turn.toolCalls.forEach { call ->
+                        calls.put(
+                            JSONObject()
+                                .put("id", call.id)
+                                .put("type", "function")
+                                .put(
+                                    "function",
+                                    JSONObject()
+                                        .put("name", call.name)
+                                        .put("arguments", call.arguments),
+                                ),
+                        )
+                    }
+                    val message = JSONObject().put("role", "assistant").put("tool_calls", calls)
+                    if (turn.content.isNotBlank()) message.put("content", turn.content)
+                    messages.put(message)
+                }
+                turn.content.isNotBlank() -> {
+                    messages.put(JSONObject().put("role", turn.role).put("content", turn.content))
+                }
             }
         }
         messages.put(JSONObject().put("role", "user").put("content", request.userPrompt))
         root.put("messages", messages)
 
+        if (request.tools.isNotEmpty()) {
+            val tools = JSONArray()
+            request.tools.forEach { tool ->
+                tools.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put(
+                            "function",
+                            JSONObject()
+                                .put("name", tool.name)
+                                .put("description", tool.description)
+                                .put("parameters", tool.parameters),
+                        ),
+                )
+            }
+            root.put("tools", tools)
+            root.put("tool_choice", request.toolChoice ?: "auto")
+        }
         if (request.responseFormat == ResponseFormat.JSON && capabilities.supportsJson) {
             root.put("response_format", JSONObject().put("type", "json_object"))
         }
@@ -109,11 +164,12 @@ open class OpenAiCompatibleProvider(
             val root = JSONObject(http.body)
             val choice = root.optJSONArray("choices")?.optJSONObject(0)
             val finish = choice?.optString("finish_reason", null)
+            val toolCalls = parseToolCalls(choice?.optJSONObject("message")?.optJSONArray("tool_calls"))
             var content = choice?.optJSONObject("message")?.optString("content", "")?.trim() ?: ""
             // Vendors sometimes return content as an array of text parts
             // instead of a single string (works with our chat-completions
             // mapping as well).
-            if (content.isEmpty()) {
+            if (content.isEmpty() && toolCalls.isEmpty()) {
                 content = choice?.optJSONObject("message")?.optJSONArray("content")
                     ?.let { arr ->
                         buildString {
@@ -123,7 +179,7 @@ open class OpenAiCompatibleProvider(
                         }.trim()
                     } ?: ""
             }
-            if (content.isEmpty()) {
+            if (content.isEmpty() && toolCalls.isEmpty()) {
                 // Reasoning models (e.g. openai/gpt-oss on Groq) can exhaust
                 // maxTokens inside the hidden reasoning field and never emit a
                 // final content. Fall back to that text so tolerant parsers can
@@ -133,7 +189,7 @@ open class OpenAiCompatibleProvider(
                     content = choice?.optJSONObject("message")?.optString("reasoning", "")?.trim().orEmpty()
                 }
             }
-            if (content.isEmpty()) {
+            if (content.isEmpty() && toolCalls.isEmpty()) {
                 val snippet = http.body.take(300).trim()
                 throw AiException.ParseError(
                     "$id: empty content" +
@@ -154,12 +210,34 @@ open class OpenAiCompatibleProvider(
                 totalTokens = total,
                 latencyMs = latency,
                 finishReason = choice?.optString("finish_reason", null),
+                toolCalls = toolCalls,
             )
         } catch (e: AiException) {
             throw e
         } catch (e: Exception) {
             throw AiException.ParseError("$id: bad response: ${e.message}", e)
         }
+    }
+
+    /** Maps OpenAI `message.tool_calls` into the vendor-neutral call model. */
+    internal fun parseToolCalls(array: JSONArray?): List<AiToolCall> {
+        if (array == null) return emptyList()
+        val calls = mutableListOf<AiToolCall>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val function = item.optJSONObject("function") ?: continue
+            val name = function.optString("name", "").takeIf { it.isNotBlank() } ?: continue
+            val rawArguments = function.opt("arguments")
+            val arguments = when (rawArguments) {
+                is JSONObject -> rawArguments.toString()
+                is JSONArray -> rawArguments.toString()
+                is String -> rawArguments.ifBlank { "{}" }
+                else -> "{}"
+            }
+            val id = item.optString("id", "").ifBlank { "call_$i" }
+            calls += AiToolCall(id = id, name = name, arguments = arguments)
+        }
+        return calls
     }
 
     protected open fun httpError(http: com.chuishui.katago.ai.provider.AiHttpResponse): AiException {

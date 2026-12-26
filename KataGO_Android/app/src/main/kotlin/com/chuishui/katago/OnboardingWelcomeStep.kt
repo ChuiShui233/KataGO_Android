@@ -150,7 +150,7 @@ internal fun OnboardingWelcomeStep(
                                 is androidx.compose.ui.graphics.painter.Painter ->
                                     Icon(
                                         painter = icon,
-                                        tint = Color.Unspecified,
+                                        tint = if (index == 1 && darkTheme) Color.White else Color.Unspecified,
                                         contentDescription = null,
                                         modifier = Modifier.size(if (index == 0) 52.dp else 40.dp),
                                     )

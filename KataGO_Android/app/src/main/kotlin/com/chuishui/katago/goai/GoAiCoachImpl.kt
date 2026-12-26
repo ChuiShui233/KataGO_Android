@@ -3,16 +3,21 @@ package com.chuishui.katago.goai
 import com.chuishui.katago.ai.config.AiConfigSource
 import com.chuishui.katago.ai.model.AiChatMessage
 import com.chuishui.katago.ai.model.AiRequest
+import com.chuishui.katago.ai.model.AiResponse
+import com.chuishui.katago.ai.model.AiToolCall
 import com.chuishui.katago.ai.model.ResponseFormat
 import com.chuishui.katago.ai.provider.AiException
 import com.chuishui.katago.ai.queue.AiRequestQueue
 import com.chuishui.katago.ai.router.AiRoutePolicy
 import com.chuishui.katago.ai.router.AiRouter
+import com.chuishui.katago.ai.tools.AiTool
+import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
 
 /**
  * Default [GoAiCoach]. Routes every call through the router, maps vendor
- * responses into [AiCommentaryResult], and falls back to local templates when
- * offline mode is on or every provider is unavailable.
+ * responses into [AiCommentaryResult], and attaches a local template hint when
+ * every provider is unavailable.
  */
 class GoAiCoachImpl(
     private val router: AiRouter,
@@ -21,9 +26,6 @@ class GoAiCoachImpl(
 ) : GoAiCoach {
 
     override suspend fun explain(event: GoAiEvent): AiCommentaryResult {
-        val settings = configSource.globalSettings()
-        if (settings.offlineOnly) return offlineResult(event)
-
         val (mode, prompt, policy) = when (event.type) {
             GoAiEventType.BLUNDER -> Triple(
                 GoAiPromptBuilder.Mode.MISTAKE_EXPLANATION,
@@ -48,7 +50,7 @@ class GoAiCoachImpl(
             GoAiEventType.GOOD_MOVE -> Triple(
                 GoAiPromptBuilder.Mode.BEST_MOVE_EXPLANATION,
                 GoAiPromptBuilder.userForBestMove(event.toContext()),
-                AiRoutePolicy.CHEAPEST,
+                AiRoutePolicy.AUTO,
             )
             GoAiEventType.USER_QUESTION -> Triple(
                 GoAiPromptBuilder.Mode.USER_QUESTION,
@@ -71,13 +73,6 @@ class GoAiCoachImpl(
     }
 
     override suspend fun summarizeGame(game: GameAnalysis): AiCommentaryResult {
-        val settings = configSource.globalSettings()
-        if (settings.offlineOnly) {
-            return AiCommentaryResult(
-                eventType = GoAiEventType.GAME_SUMMARY,
-                summary = "离线模式下已跳过 AI 复盘。",
-            )
-        }
         val mode = GoAiPromptBuilder.Mode.GAME_SUMMARY
         val prompt = GoAiPromptBuilder.userForSummary(game)
         return call(
@@ -90,13 +85,6 @@ class GoAiCoachImpl(
     }
 
     override suspend fun answer(question: String, context: GoAiContext): AiCommentaryResult {
-        val settings = configSource.globalSettings()
-        if (settings.offlineOnly) {
-            return AiCommentaryResult(
-                eventType = GoAiEventType.USER_QUESTION,
-                summary = "离线模式下无法回答提问。",
-            )
-        }
         val mode = GoAiPromptBuilder.Mode.USER_QUESTION
         var prompt = GoAiPromptBuilder.userForQuestion(question, context)
         var result = call(
@@ -111,6 +99,7 @@ class GoAiCoachImpl(
                 player = context.player,
                 question = question,
             ),
+            tools = context.tools,
         )
         // GET_BOARD tool: if the model asked for the full board and we have
         // one, inject the dump and re-ask (once) so it can answer precisely.
@@ -139,6 +128,7 @@ class GoAiCoachImpl(
                     player = context.player,
                     question = question,
                 ),
+                tools = context.tools,
             )
         }
         if (result.error == null) {
@@ -150,13 +140,6 @@ class GoAiCoachImpl(
     }
 
     override suspend fun answerGlobal(question: String, context: GoAiContext): AiCommentaryResult {
-        val settings = configSource.globalSettings()
-        if (settings.offlineOnly) {
-            return AiCommentaryResult(
-                eventType = GoAiEventType.USER_QUESTION,
-                summary = "离线模式下无法进行全局分析。",
-            )
-        }
         val mode = GoAiPromptBuilder.Mode.GLOBAL_ANALYSIS
         val prompt = GoAiPromptBuilder.userForGlobalAnalysis(question, context)
         val result = call(
@@ -171,10 +154,10 @@ class GoAiCoachImpl(
                 player = context.player,
                 question = question,
             ),
-            maxTokens = 6000,
             reasoningEffort = "high",
             timeoutMs = 120_000,
             temperature = 0.4,
+            tools = context.tools,
         )
         if (result.error == null) {
             val answer = result.suggestion.ifBlank { result.summary }
@@ -230,6 +213,10 @@ class GoAiCoachImpl(
         latestMoveNumber = moveNumber
     }
 
+    override fun cancelPending() {
+        queue.clear()
+    }
+
     /** Last raw request payload sent to the AI, for debug inspection. */
     @Volatile
     override var lastRawRequest: String? = null
@@ -254,6 +241,7 @@ class GoAiCoachImpl(
         reasoningEffort: String? = null,
         timeoutMs: Long? = null,
         temperature: Double? = null,
+        tools: List<AiTool> = emptyList(),
     ): AiCommentaryResult {
         val settings = configSource.globalSettings()
         val preferred = settings.preferredProviderId.takeIf { it != "auto" }
@@ -266,12 +254,11 @@ class GoAiCoachImpl(
                 policy = effectivePolicy,
                 preferredProviderId = preferred,
                 allowFallback = settings.allowFallback,
-                offlineOnly = settings.offlineOnly,
             )
             val request = AiRequest(
                 systemPrompt = GoAiPromptBuilder.systemFor(mode),
                 userPrompt = prompt,
-                maxTokens = maxTokens ?: if (type == GoAiEventType.USER_QUESTION) 1500 else 320,
+                maxTokens = maxTokens ?: 4096,
                 temperature = temperature ?: 0.2,
                 responseFormat = if (type == GoAiEventType.USER_QUESTION) ResponseFormat.TEXT
                 else ResponseFormat.JSON,
@@ -280,6 +267,7 @@ class GoAiCoachImpl(
                 reasoningEffort = if (settings.disableReasoning) null else
                     reasoningEffort
                         ?: if (type == GoAiEventType.USER_QUESTION) null else "low",
+                tools = tools.map { it.definition },
             )
             lastRawRequest = buildString {
                 appendLine("== 请求参数 ==")
@@ -304,38 +292,104 @@ class GoAiCoachImpl(
                     }
                 }
             }
-            val response = try {
-                router.chat(request, options)
-            } catch (e: AiException) {
-                // Groq (and similar) JSON mode rejects any non-strict-JSON
-                // output with a 400, which happens occasionally even with a
-                // good prompt. Retry once in plain text so the tolerant
-                // field parser can still extract summary / reason / suggestion.
-                if (request.responseFormat == ResponseFormat.JSON &&
-                    (isJsonValidationError(e) || isEmptyContentError(e))
-                ) {
-                    router.chat(request.copy(responseFormat = ResponseFormat.TEXT), options)
-                } else {
-                    throw e
+            // Tool-calling loop: providers return either a final answer or one
+            // or more tool requests. Results are appended as local transcript
+            // turns and the model is called again until it answers or the
+            // round budget is exhausted.
+            val transcript = mutableListOf<AiChatMessage>()
+            val toolTrace = StringBuilder()
+            var response: AiResponse? = null
+            var rounds = 0
+            while (true) {
+                val roundRequest = request.copy(history = history + transcript)
+                val roundResponse = try {
+                    router.chat(roundRequest, options)
+                } catch (e: AiException) {
+                    when {
+                        // Some OpenAI-compatible models do not implement function
+                        // calling: degrade to a plain prompt instead of failing.
+                        roundRequest.tools.isNotEmpty() && isToolUnsupportedError(e) ->
+                            router.chat(roundRequest.copy(tools = emptyList(), toolChoice = null), options)
+                        // Groq (and similar) JSON mode rejects any non-strict-JSON
+                        // output with a 400, which happens occasionally even with a
+                        // good prompt. Retry once in plain text so the tolerant
+                        // field parser can still extract summary / reason / suggestion.
+                        roundRequest.responseFormat == ResponseFormat.JSON &&
+                            (isJsonValidationError(e) || isEmptyContentError(e)) ->
+                            router.chat(roundRequest.copy(responseFormat = ResponseFormat.TEXT), options)
+                        else -> throw e
+                    }
+                }
+                response = roundResponse
+                if (roundResponse.toolCalls.isEmpty()) break
+                if (rounds >= MAX_TOOL_ROUNDS) {
+                    response = roundResponse.copy(
+                        content = "工具调用轮次已达上限，请简化问题后重试。",
+                        toolCalls = emptyList(),
+                    )
+                    break
+                }
+                rounds++
+                transcript += AiChatMessage(
+                    role = "assistant",
+                    content = roundResponse.content,
+                    toolCalls = roundResponse.toolCalls,
+                )
+                for (call in roundResponse.toolCalls) {
+                    val result = runTool(tools, call)
+                    if (toolTrace.isNotEmpty()) toolTrace.appendLine()
+                    toolTrace.append("[${call.name}] ${call.arguments} -> ${result.take(600)}")
+                    transcript += AiChatMessage(
+                        role = "tool",
+                        content = result,
+                        toolCallId = call.id,
+                        toolName = call.name,
+                    )
                 }
             }
+            val finalResponse = response ?: throw AiException.ServerError("empty response")
+            if (toolTrace.isNotEmpty()) {
+                lastRawRequest = (lastRawRequest ?: "") +
+                    "\n\n== 工具调用（$rounds 轮） ==\n" + toolTrace
+            }
             if (type == GoAiEventType.USER_QUESTION) {
-                lastRawResponse = response.content
+                lastRawResponse = finalResponse.content
                 AiCommentaryResult(
                     eventType = type,
                     summary = "",
                     reason = "",
-                    suggestion = response.content,
-                    providerId = response.providerId,
+                    suggestion = finalResponse.content,
+                    providerId = finalResponse.providerId,
                 )
             } else {
-                lastRawResponse = response.content
-                parseJsonComment(response.content, type).copy(
-                    providerId = response.providerId,
+                lastRawResponse = finalResponse.content
+                parseJsonComment(finalResponse.content, type).copy(
+                    providerId = finalResponse.providerId,
                 )
             }
         } catch (e: AiException) {
-            offlineResult(event ?: GoAiEvent(type = type)).copy(error = e.message)
+            fallbackResult(event ?: GoAiEvent(type = type)).copy(error = e.message)
+        }
+    }
+
+    /** Executes one model-requested tool, converting every failure into model-readable JSON. */
+    private suspend fun runTool(tools: List<AiTool>, call: AiToolCall): String {
+        val tool = tools.firstOrNull { it.definition.name == call.name }
+            ?: return JSONObject()
+                .put("error", "unknown tool: ${call.name}")
+                .put("availableTools", tools.joinToString { it.definition.name })
+                .toString()
+        val arguments = try {
+            JSONObject(call.arguments.ifBlank { "{}" })
+        } catch (e: Exception) {
+            return JSONObject().put("error", "invalid arguments for ${call.name}: ${e.message}").toString()
+        }
+        return try {
+            tool.execute(arguments).take(MAX_TOOL_OUTPUT_CHARS)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            JSONObject().put("error", "tool ${call.name} failed: ${e.message}").toString()
         }
     }
 
@@ -348,7 +402,8 @@ class GoAiCoachImpl(
         return extractJsonField(json, key)
     }
 
-    private fun offlineResult(event: GoAiEvent): AiCommentaryResult {
+    /** Local template shown only when the provider request itself fails. */
+    private fun fallbackResult(event: GoAiEvent): AiCommentaryResult {
         val loss = event.winrateBeforePct?.let { before ->
             event.winrateAfterPct?.let { after -> before - after }
         }
@@ -365,6 +420,18 @@ class GoAiCoachImpl(
             error = null,
         )
     }
+}
+
+private const val MAX_TOOL_ROUNDS = 6
+private const val MAX_TOOL_OUTPUT_CHARS = 12_000
+
+/** True when a provider rejected the request because it cannot handle tool definitions. */
+internal fun isToolUnsupportedError(e: AiException): Boolean {
+    val m = e.message.orEmpty().lowercase()
+    if (!m.contains("tool") && !m.contains("function")) return false
+    return m.contains("not support") || m.contains("unsupported") ||
+        m.contains("does not support") || m.contains("not allowed") ||
+        m.contains("unknown field") || m.contains("unrecognized")
 }
 
 /**

@@ -1,0 +1,12 @@
+<resources>
+    <string name="review_title">Game analysis</string>
+    <string name="review_history">Win rate</string>
+    <string name="review_variation">Variation</string>
+    <string name="review_current">Current position</string>
+    <string name="review_start">Start of game</string>
+    <string name="review_black_rate">Black win rate</string>
+    <string name="review_no_rates">No win rates recorded yet.</string>
+    <string name="review_no_pv">No engine variation for the current position.</string>
+    <string name="review_pv_hint">Numbers show the engine’s continuation from the current position. Step back to 0 to see the original board.</string>
+    <string name="review_chart_hint">Tap or drag to review a move. Gaps indicate missing analysis.</string>
+</resources>

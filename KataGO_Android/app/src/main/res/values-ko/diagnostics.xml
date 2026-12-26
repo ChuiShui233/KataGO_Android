@@ -1,0 +1,15 @@
+<resources>
+    <string name="diagnostics_title">엔진 로그 및 성능</string>
+    <string name="diagnostics_startup">엔진 시작 시 로그 표시</string>
+    <string name="diagnostics_log">로그</string>
+    <string name="diagnostics_perf">성능 분석</string>
+    <string name="diagnostics_empty">엔진 출력 대기 중…</string>
+    <string name="diagnostics_searching">현재 탐색</string>
+    <string name="diagnostics_last">마지막 탐색</string>
+    <string name="diagnostics_visits">루트 방문 횟수</string>
+    <string name="diagnostics_time">탐색 시간</string>
+    <string name="diagnostics_search_hint">GTP 명령 전송부터 응답 완료까지 대기 시간을 포함합니다. 속도는 이번 탐색의 첫 번째 표본과 최신 표본 사이의 루트 방문 증가량으로 계산합니다. 데이터가 부족하면 ‘—’가 표시됩니다.</string>
+    <string name="diagnostics_process">앱 프로세스</string>
+    <string name="diagnostics_threads">스레드 수</string>
+    <string name="diagnostics_process_hint">상주 메모리와 스레드 수는 앱 프로세스 전체의 값입니다. 같은 프로세스의 OpenCL 엔진은 포함되며 별도 CPU 엔진은 제외됩니다.</string>
+</resources>

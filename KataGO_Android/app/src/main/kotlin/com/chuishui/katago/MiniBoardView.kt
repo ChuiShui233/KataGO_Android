@@ -1,8 +1,10 @@
+/*
+ * Cropped AI-suggestion board. Its rendering now shares the native kaya/stone artwork from BoardArt.kt,
+ * adapted from Masame (https://github.com/Slymaster/masame), Copyright (c) 2026 Sylvain Rey, MIT.
+ * See THIRD_PARTY_NOTICES.md and assets/licenses/masame-MIT.txt.
+ */
 package com.chuishui.katago
 
-import android.graphics.Bitmap
-import android.graphics.Paint
-import android.graphics.Paint.Style
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,15 +13,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /**
  * Renders a cropped window of the board around the suggested move points from
- * an AI answer. Generates a [Bitmap] snapshot via Android Canvas, then displays
- * it as an [Image]. This avoids Compose Canvas measurement issues inside
- * scrollable containers.
+ * an AI answer. Generates a [android.graphics.Bitmap] snapshot with Android Canvas,
+ * then displays it as an [Image]. This avoids Compose Canvas measurement issues inside
+ * scrollable containers. The crop and tip semantics are unchanged; only the artwork moved
+ * to the shared top-down kaya board and volumetric stone sprites.
  */
 @Composable
 fun CroppedBoardView(
@@ -68,69 +73,27 @@ fun CroppedBoardView(
     val cols = right - left + 1
     val tipSet = tipVertices.toSet()
 
-    val px = 320
-    val snapshot = remember(boardSize, grid, tipVertices, top, left, rows, cols) {
-        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bmp)
-        val cell = px.toFloat() / (rows + 1)
-        val offset = cell
-        // Wood background.
-        canvas.drawColor(0xFFD9A648.toInt())
-        // Grid lines.
-        val linePaint = Paint().apply {
-            color = 0xFF3A2C14.toInt()
-            strokeWidth = 1.5f
-            isAntiAlias = true
+    val context = LocalContext.current.applicationContext
+    val density = LocalDensity.current.density
+    val px = (240f * density).roundToInt().coerceIn(480, 720)
+    val snapshot = remember(boardSize, grid, tipVertices, top, left, rows, cols, px) {
+        // The renderer (and its per-bubble sprite cache) only lives for this snapshot; the shared kaya bitmap
+        // stays cached for the process and the message keeps only its final thumbnail bitmap.
+        BoardArtRenderer(context).use { renderer ->
+            renderer.renderCropped(
+                px = px,
+                boardSize = boardSize,
+                grid = grid,
+                topRow = top,
+                leftCol = left,
+                rows = rows,
+                cols = cols,
+                tipVertices = tipSet,
+            )
         }
-        for (i in 0 until rows) {
-            val p = offset + i * cell
-            canvas.drawLine(p, offset, p, offset + (cols - 1) * cell, linePaint)
-            canvas.drawLine(offset, p, offset + (rows - 1) * cell, p, linePaint)
-        }
-        // Stones and tip markers.
-        val stoneR = cell * 0.42f
-        val tipR = cell * 0.46f
-        val tipStroke = cell * 0.20f
-        val tipStrokeW = cell * 0.06f
-        val blackPaint = Paint().apply {
-            color = 0xFF101010.toInt()
-            isAntiAlias = true
-        }
-        val whitePaint = Paint().apply {
-            color = 0xFFF5F2EA.toInt()
-            isAntiAlias = true
-        }
-        val tipPaint = Paint().apply {
-            color = 0xFF2E8B57.toInt()
-            isAntiAlias = true
-        }
-        val tipStrokePaint = Paint().apply {
-            color = android.graphics.Color.WHITE
-            style = Style.STROKE
-            strokeWidth = tipStrokeW
-            isAntiAlias = true
-        }
-        for (r in 0 until rows) {
-            for (c in 0 until cols) {
-                val v = (top + r) * n + (left + c)
-                val cx = offset + c * cell
-                val cy = offset + r * cell
-                if (v in tipSet) {
-                    canvas.drawCircle(cx, cy, tipR, tipPaint)
-                    tipStrokePaint.style = Style.STROKE
-                    canvas.drawCircle(cx, cy, tipStroke, tipStrokePaint)
-                    continue
-                }
-                val stone = grid.getOrNull(v)
-                if (stone != null && stone != ' ') {
-                    canvas.drawCircle(cx, cy, stoneR, if (stone == 'B') blackPaint else whitePaint)
-                }
-            }
-        }
-        bmp.asImageBitmap()
     }
     Image(
-        bitmap = snapshot,
+        bitmap = snapshot.asImageBitmap(),
         contentDescription = null,
         modifier = modifier
             .fillMaxWidth()

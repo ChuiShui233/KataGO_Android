@@ -24,7 +24,7 @@ class GroqProvider internal constructor(
         defaultModel = defaultModel,
         useMaxCompletionTokens = true,
     ),
-    capabilities = AiCapabilities(),
+    capabilities = AiCapabilities(supportsToolCalling = true),
     httpClient = httpClient,
 ) {
     companion object {

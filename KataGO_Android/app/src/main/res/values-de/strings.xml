@@ -21,6 +21,7 @@
     <string name="thinking">Denkt nach…</string>
     <string name="pass">Pass</string>
     <string name="undo">Rückgängig</string>
+    <string name="move_numbers">Züge</string>
     <string name="new_game">Neues Spiel</string>
     <string name="back">Zurück</string>
     <string name="exit_game_confirm_title">Partie beenden?</string>
@@ -30,7 +31,7 @@
     <string name="you_play_black">Sie spielen Schwarz</string>
     <string name="you_play_white">Sie spielen Weiß</string>
     <string name="engine_play">Engine spielt %1$s</string>
-    <string name="your_move">Sie sind am Zug (%1$s)</string>
+    <string name="your_move">Sie sind am Zug</string>
     <string name="last_engine_move">Engine-Zug: %1$s</string>
     <string name="game_over">Spiel beendet</string>
     <string name="resigned">Aufgegeben</string>
@@ -55,7 +56,7 @@
     <string name="settings_cat_engine">Engine</string>
     <string name="settings_cat_engine_hint">Engine-Modus, GPU, Tuning</string>
     <string name="settings_cat_ai">KI-Assistent</string>
-    <string name="settings_cat_ai_hint">Auto-Analyse, Anbieter, Offline</string>
+    <string name="settings_cat_ai_hint">Auto-Analyse, Anbieter, Fallback</string>
     <string name="settings_cat_analysis">Analyseparameter</string>
     <string name="settings_cat_analysis_hint">Besuche, Zeit, Threads, Stapel</string>
     <string name="settings_cat_game">Spieleinstellungen</string>
@@ -69,7 +70,8 @@
     <string name="settings_cat_about">Über</string>
     <string name="settings_cat_about_hint">Version, Info</string>
     <string name="personalization_title">Personalisierung</string>
-    <string name="personalization_hint">Hintergrund, Überblendung und Karten-Transparenz anpassen</string>
+    <string name="personalization_hint">Hintergrund, Brett-Abstand, Überblendung und Karten-Transparenz anpassen</string>
+    <string name="personalization_board_spacing">Brett-Abstand</string>
     <string name="personalization_bg">Hintergrundbild</string>
     <string name="personalization_bg_pick">Bild auswählen</string>
     <string name="personalization_bg_crop">Zuschneiden</string>
@@ -131,13 +133,15 @@
     <string name="resign_hint">Aufgeben erlauben, wenn die Gewinnchance sehr gering ist</string>
     <string name="pondering_label">Während des Nachdenkens analysieren</string>
     <string name="pondering_hint">Im Hintergrund weiterrechnen, wenn Sie am Zug sind</string>
+    <string name="stone_sound">Ton beim Setzen eines Steins</string>
+    <string name="stone_sound_hint">Ton nur bei einem akzeptierten Setzen eines Steins abspielen, nicht bei Vorschau oder Passen</string>
     <string name="restore_defaults_label">Engine-Standardeinstellungen wiederherstellen</string>
     <string name="restore_defaults_hint">Engine-Einstellungen (Besuche, Zeit, Threads, Aufgabe, Analyse) auf Standardwerte zurücksetzen</string>
     <string name="restore_defaults_title">Engine-Standardeinstellungen wiederherstellen?</string>
     <string name="restore_defaults_confirm">Setzt alle Engine-Einstellungen auf die Standardwerte zurück und stellt die Standardkonfigurationsdatei wieder her. Fortfahren?</string>
     <string name="restore_defaults_done">Engine-Einstellungen auf Standardwerte zurückgesetzt</string>
     <string name="config_backup_title">Konfigurations-Backup</string>
-    <string name="config_backup_hint">Alle Einstellungen (Engine + KI-Anbieter) als verschlüsseltes ZIP exportieren oder aus einem Backup wiederherstellen.</string>
+    <string name="config_backup_hint">App-Einstellungen, Engine-Parameter und KI-Anbieter-Einstellungen (einschließlich API-Schlüsseln) als verschlüsseltes ZIP-Backup exportieren; zum Wiederherstellen nach Gerätewechsel oder Neuinstallation das Backup importieren.</string>
     <string name="config_export_button">Exportieren</string>
     <string name="config_import_button">Importieren</string>
     <string name="config_export_done">Konfiguration exportiert</string>
@@ -234,12 +238,12 @@
     <string name="ai_enable_provider">Diesen Anbieter aktivieren</string>
 <string name="ai_apikey_placeholder">API-Schlüssel (verschlüsselt)</string>
     <string name="ai_apikey_label">API-Schlüssel für die Authentifizierung bei diesem Anbieter.</string>
-    <string name="ai_model_placeholder">Modell-ID (leer = Standard)</string>
-    <string name="ai_model_label">Angeforderte Modell-ID, z. B. gpt-4o-mini oder deepseek-chat.</string>
-    <string name="ai_baseurl_placeholder">Base URL (leer = Standard)</string>
-    <string name="ai_baseurl_label">API-Endpunkt; leer lassen, um die Standard-URL des Anbieters zu verwenden.</string>
-    <string name="ai_max_tokens_placeholder">Max. Tokens (Standard 256)</string>
-    <string name="ai_max_tokens_label">Maximale Tokens pro Anfrage. Höher erlaubt längere Antworten, ist aber langsamer und teurer.</string>
+    <string name="ai_model_placeholder">Verwendete Modell-ID</string>
+    <string name="ai_model_label">Verwendete Modell-ID</string>
+    <string name="ai_baseurl_placeholder">Base URL</string>
+    <string name="ai_baseurl_label">Base-URL des API-Endpunkts.</string>
+    <string name="ai_max_tokens_placeholder">Max. Tokens (Standard 4096)</string>
+    <string name="ai_max_tokens_label">Maximale Tokens pro Anfrage. Höher erlaubt längere Antworten.</string>
     <string name="ai_temperature_placeholder">Temperatur (Standard 0.2)</string>
     <string name="ai_temperature_label">Zufälligkeit 0–2. Niedriger = stabil und konservativ, höher = kreativer.</string>
     <string name="ai_priority_placeholder">Priorität (höher = bevorzugt)</string>
@@ -259,13 +263,25 @@
     <string name="ai_preferred_provider">Bevorzugter Anbieter</string>
     <string name="ai_preferred_auto">Auto</string>
     <string name="ai_allow_fallback">Bei Fehler auf andere Anbieter wechseln</string>
-    <string name="ai_offline_only">Offline-Modus (nur lokale Vorlagen)</string>
     <string name="ai_show_commentary">KI-Kommentar auf dem Brett anzeigen</string>
     <string name="ai_disable_reasoning">KI-Überlegung deaktivieren</string>
     <string name="ai_disable_reasoning_hint">Das Modell antwortet in allen Modi direkt, ohne vorher nachzudenken.</string>
-    <string name="ai_show_ai_plan">Geplanten KI-Zug während des Denkens anzeigen</string>
-    <string name="ai_show_ai_plan_hint">Während die KI analysiert, wird der Zug, den sie gerade plant, auf dem Brett hervorgehoben.</string>
+    <string name="ai_show_ai_plan">KataGo-Suchverlauf anzeigen</string>
+    <string name="ai_show_ai_plan_hint">Alle gemeldeten Kandidaten live als halbtransparente Steine: bester grün, übrige blau. Bei aktivierten Zugnummern zeigt jeder seinen Anteil an Suchbesuchen, nicht die Gewinnchance oder die Wahrscheinlichkeit des endgültigen Zuges.</string>
+    <string name="search_candidates_summary">Kandidaten %1$d · Suchbesuche %2$s</string>
+    <string name="search_pass_share">Passen: %1$s</string>
     <string name="ai_provider_list">Anbieter</string>
+    <string name="ai_add_provider">Anbieter hinzufügen</string>
+    <string name="ai_add_provider_title">KI-Anbieter hinzufügen</string>
+    <string name="ai_no_providers">Noch keine Anbieter. Fügen Sie rechts Ihren eigenen Anbieter mit Name, Base URL, API-Schlüssel und verwendeter Modell-ID hinzu.</string>
+    <string name="ai_remove_provider">Entfernen</string>
+    <string name="ai_name_label">Anbietername</string>
+    <string name="ai_name_placeholder">Name in der Anbieterliste</string>
+    <string name="ai_protocol_label">API-Protokoll</string>
+    <string name="ai_protocol_openai">OpenAI-kompatibel</string>
+    <string name="ai_protocol_anthropic">Anthropic Claude (nativ)</string>
+    <string name="ai_protocol_gemini">Google Gemini (nativ)</string>
+    <string name="ai_required_fields">Bitte zuerst Anbietername, Base URL und verwendete Modell-ID eingeben.</string>
     <string name="onboarding_title">KataGO</string>
     <string name="onboarding_subtitle">Go-Client mit integrierter KataGo-Engine und Cloud-KI-Kommentierung.</string>
     <string name="onboarding_get_started">Loslegen</string>

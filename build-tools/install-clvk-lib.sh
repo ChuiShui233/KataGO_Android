@@ -36,6 +36,16 @@ if ! head -c4 "$SO" | grep -q $'\x7fELF'; then
     exit 1
 fi
 
+# Android 15/16+ devices can use 16 KB pages, which requires every PT_LOAD segment to be
+# 16 KB aligned/congruent. Reject old 4 KB clvk artifacts at install time instead of failing later
+# inside the dynamic linker.
+if command -v python3 >/dev/null 2>&1; then
+    if ! python3 "$ROOT/build-tools/realign-elf-16k.py" --check-only "$SO"; then
+        echo "libOpenCL.so is not 16 KB page-size compatible; rebuild clvk with -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" >&2
+        exit 1
+    fi
+fi
+
 mkdir -p "$(dirname "$DEST")"
 cp -f "$SO" "$DEST"
 echo "installed: $DEST"

@@ -3,7 +3,6 @@ package com.chuishui.katago.engine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
 import java.io.File
 import java.io.Writer
 import java.util.concurrent.TimeUnit
@@ -30,10 +29,15 @@ class GtpEngine {
     var onInfo: (String) -> Unit = {}
 
     @Volatile
+    var onAnalysis: (Int, String) -> Unit = { _, _ -> }
+
+    internal val diagnostics = EngineDiagnostics()
+
+    @Volatile
     var onStderr: (String) -> Unit = {}
 
     private val lock = Any()
-    private var process: Process? = null
+    @Volatile private var process: Process? = null
     private var writer: Writer? = null
     private val nextCmdId = AtomicInteger(0)
     /** Command ids that have a send() currently waiting on their reply. */
@@ -44,6 +48,7 @@ class GtpEngine {
 
     fun start(binaryPath: String, configPath: String, modelPath: String, appDataDir: String) {
         stop()
+        diagnostics.log("•", if (isInProcessEngine(binaryPath)) "KataGo · OpenCL" else "KataGo · CPU")
         val args = arrayOf(binaryPath, "gtp", "-config", configPath, "-model", modelPath)
         val proc: Process
         // Engine built as a shared library loaded into this process (the GPU
@@ -108,9 +113,10 @@ class GtpEngine {
         val reader = proc.errorStream.bufferedReader()
         while (true) {
             val line = try { reader.readLine() } catch (_: Exception) { break } ?: break
+            val safe = diagnostics.log("stderr", line)
             synchronized(stderrBuffer) {
-                if (stderrBuffer.length > 32_000) stderrBuffer.setLength(0)
-                stderrBuffer.append(line).append('\n')
+                stderrBuffer.append(safe).append('\n')
+                if (stderrBuffer.length > 32_000) stderrBuffer.delete(0, stderrBuffer.length - 32_000)
             }
             onStderr(line)
         }
@@ -126,6 +132,7 @@ class GtpEngine {
         try {
             synchronized(lock) {
                 w?.let {
+                    diagnostics.log("→", "quit")
                     it.write("quit\n"); it.flush()
                 }
             }
@@ -146,7 +153,10 @@ class GtpEngine {
         p?.waitFor(2, TimeUnit.SECONDS)
         p?.destroyForcibly()
         synchronized(lock) {
-            if (process === p) process = null
+            if (process === p) {
+                diagnostics.finished()
+                process = null
+            }
             if (writer === w) writer = null
         }
         if (process !== p) return
@@ -166,6 +176,7 @@ class GtpEngine {
                 // Blank line terminates the current reply. Deliver whatever was
                 // collected to the caller waiting on this id (if any).
                 val id = currentId
+                diagnostics.finished(id)
                 val done = collected
                 currentId = null
                 collected = mutableListOf()
@@ -174,6 +185,13 @@ class GtpEngine {
                 }
                 continue
             }
+            if (line.startsWith("info ")) {
+                diagnostics.info(currentId, line)
+                if (currentId != null) onAnalysis(currentId, line)
+                onInfo(line)
+                continue
+            }
+            diagnostics.log("←", line)
             // kata-genmove_analyze / kata-search_analyze_cancellable print a
             // bare "=N" (or "=" without an id) header first, then info lines
             // during search, then the reply body ("play <move>"), then a blank
@@ -195,6 +213,7 @@ class GtpEngine {
             if (m != null) {
                 val isError = m.groupValues[1] == "?"
                 val id = m.groupValues[2].ifEmpty { null }?.toInt()
+                diagnostics.finished(id)
                 val rest = m.groupValues[3].trim()
                 currentId = null
                 collected = mutableListOf()
@@ -207,16 +226,15 @@ class GtpEngine {
                 }
                 continue
             }
-            if (line.startsWith("info ")) {
-                onInfo(line)
-            } else {
-                collected.add(line)
-            }
+            collected.add(line)
+        }
+        synchronized(lock) {
+            if (process === proc) diagnostics.finished()
         }
     }
 
     /** Sends one GTP command and waits for the full reply (terminated by a blank line). */
-    suspend fun send(command: String): String {
+    suspend fun send(command: String, onIssued: ((Int) -> Unit)? = null): String {
         return withContext(Dispatchers.IO) {
             val id = nextCmdId.incrementAndGet()
             try {
@@ -224,11 +242,16 @@ class GtpEngine {
                     val proc = process ?: return@withContext "= ERR engine not running"
                     if (!proc.isAlive) return@withContext "= ERR engine not running"
                     val w = writer ?: return@withContext "= ERR engine not running"
+                    onIssued?.invoke(id)
                     synchronized(awaiting) { awaiting.add(id) }
+                    diagnostics.issued(id, command)
                     w.write("$id $command\n")
                     w.flush()
                 }
             } catch (e: Exception) {
+                synchronized(awaiting) { awaiting.remove(id) }
+                diagnostics.finished(id)
+                diagnostics.log("!", "$id write failed")
                 return@withContext "= ERR write failed: ${e.message}"
             }
             var waited = 0
@@ -239,10 +262,13 @@ class GtpEngine {
                     return@withContext r.joinToString("\n")
                 }
                 if (process?.isAlive != true) {
+                    diagnostics.finished(id)
                     synchronized(awaiting) { awaiting.remove(id) }
                     return@withContext "= ERR engine not running"
                 }
                 if (waited++ > 15000) {
+                    diagnostics.finished(id)
+                    diagnostics.log("!", "$id timeout")
                     synchronized(awaiting) { awaiting.remove(id) }
                     return@withContext "= timeout"
                 }
@@ -260,17 +286,21 @@ class GtpEngine {
      * "play") preempts the in-flight cancellable search and its reply is
      * simply never awaited.
      */
-    fun sendAsync(command: String) {
+    fun sendAsync(command: String, onIssued: ((Int) -> Unit)? = null) {
+        val id = nextCmdId.incrementAndGet()
         try {
             synchronized(lock) {
                 val proc = process ?: return
                 if (!proc.isAlive) return
                 val w = writer ?: return
-                val id = nextCmdId.incrementAndGet()
+                onIssued?.invoke(id)
+                diagnostics.issued(id, command)
                 w.write("$id $command\n")
                 w.flush()
             }
         } catch (_: Exception) {
+            diagnostics.finished(id)
+            diagnostics.log("!", "$id write failed")
         }
     }
 
@@ -287,6 +317,7 @@ class GtpEngine {
                 val proc = process ?: return
                 if (!proc.isAlive) return
                 val w = writer ?: return
+                diagnostics.log("→", "<interrupt>")
                 w.write("\n")
                 w.flush()
             }

@@ -24,6 +24,7 @@
     <string name="thinking">Thinking…</string>
     <string name="pass">Pass</string>
     <string name="undo">Undo</string>
+    <string name="move_numbers">Moves</string>
     <string name="new_game">New game</string>
     <string name="back">Back</string>
     <string name="exit_game_confirm_title">Exit game?</string>
@@ -33,7 +34,7 @@
     <string name="you_play_black">You play Black</string>
     <string name="you_play_white">You play White</string>
     <string name="engine_play">Engine is playing %1$s</string>
-    <string name="your_move">Your move (%1$s)</string>
+    <string name="your_move">Your move</string>
     <string name="last_engine_move">Engine: %1$s</string>
     <string name="game_over">Game over</string>
     <string name="resigned">Resigned</string>
@@ -58,9 +59,9 @@
     <string name="about_company_name">Guangzhou Chuishui Network Co., Ltd.</string>
     <string name="about_author">Author — ChuiShui MingYue (吹水明月)</string>
     <string name="about_engine_title">Engine</string>
-    <string name="about_engine_desc">KataGo main · OpenCL (clvk on Vulkan) · CPU/GPU dual engine</string>
+    <string name="about_engine_desc">KataGo 1.19.0 · OpenCL (clvk on Vulkan)</string>
     <string name="about_stack_title">Tech Stack</string>
-    <string name="about_stack_desc">Kotlin 2.2 · Compose · Fluent UI · Coroutines · WorkManager</string>
+    <string name="about_stack_desc">Kotlin 2.2 · Compose · Fluent UI</string>
     <string name="about_model_path">Model directory</string>
     <string name="about_model_path_value">/storage/emulated/0/Download/KataGO-AOS/model</string>
     <string name="about_links_title">Links</string>
@@ -70,7 +71,7 @@
     <string name="about_github_card_title">GitHub</string>
     <string name="about_github_card_hint">Follow the author, star the project</string>
     <string name="about_github_follow_hint">Open source — follow @ChuiShui233 for updates</string>
-    <string name="about_github_star_text">If you like KataGO, please give the repo a Star ⭐ — it helps a lot!</string>
+    <string name="about_github_star_text">If you like KataGO, please give the repo a Star — it helps a lot!</string>
     <string name="about_github_visit">Visit</string>
     <string name="about_github_star">Star</string>
     <string name="about_license_title">Acknowledgments</string>
@@ -85,7 +86,7 @@
     <string name="settings_cat_engine">Engine</string>
     <string name="settings_cat_engine_hint">Engine mode, GPU, tuning</string>
     <string name="settings_cat_ai">AI Assistant</string>
-    <string name="settings_cat_ai_hint">Auto analysis, providers, offline</string>
+    <string name="settings_cat_ai_hint">Auto analysis, providers, fallback</string>
     <string name="settings_cat_analysis">Analysis Parameters</string>
     <string name="settings_cat_analysis_hint">Visits, time, threads, batch</string>
     <string name="settings_cat_game">Game Settings</string>
@@ -99,7 +100,8 @@
     <string name="settings_cat_about">About</string>
     <string name="settings_cat_about_hint">Version, info</string>
     <string name="personalization_title">Personalization</string>
-    <string name="personalization_hint">Customize background, overlay, and card transparency</string>
+    <string name="personalization_hint">Customize background, board spacing, overlay, and card transparency</string>
+    <string name="personalization_board_spacing">Board spacing</string>
     <string name="personalization_bg">Background Image</string>
     <string name="personalization_bg_pick">Choose Image</string>
     <string name="personalization_bg_crop">Crop</string>
@@ -165,13 +167,15 @@
     <string name="resign_hint">Enable resignation when win chance is very low</string>
     <string name="pondering_label">Ponder while you think</string>
     <string name="pondering_hint">Continue analyzing while it\'s your turn</string>
+    <string name="stone_sound">Stone placement sound</string>
+    <string name="stone_sound_hint">Play a sound only when a stone placement is accepted, not for previews or passes</string>
     <string name="restore_defaults_label">Restore engine default settings</string>
     <string name="restore_defaults_hint">Reset engine settings (visits, time, threads, resignation, pondering…) to defaults</string>
     <string name="restore_defaults_title">Restore engine default settings?</string>
     <string name="restore_defaults_confirm">This resets all engine settings to their defaults and restores the default configuration file. Continue?</string>
     <string name="restore_defaults_done">Engine settings restored to defaults</string>
     <string name="config_backup_title">Config backup</string>
-    <string name="config_backup_hint">Export all settings (engine + AI providers) as an encrypted ZIP, or restore them from a previous export.</string>
+    <string name="config_backup_hint">Export app preferences, engine parameters, and AI provider settings (including API keys) as an encrypted ZIP backup. Import it to restore everything after switching devices or reinstalling.</string>
     <string name="config_export_button">Export config</string>
     <string name="config_import_button">Import config</string>
     <string name="config_export_done">Config exported</string>
@@ -269,12 +273,12 @@
     <string name="ai_enable_provider">Enable this provider</string>
     <string name="ai_apikey_placeholder">API Key (encrypted storage)</string>
     <string name="ai_apikey_label">API key used to authenticate with this provider.</string>
-    <string name="ai_model_placeholder">Model ID (blank = default)</string>
-    <string name="ai_model_label">Model ID to request, e.g. gpt-4o-mini or deepseek-chat.</string>
-    <string name="ai_baseurl_placeholder">Base URL (blank = default)</string>
-    <string name="ai_baseurl_label">API endpoint; leave blank to use the provider default.</string>
-    <string name="ai_max_tokens_placeholder">Max tokens (default 256)</string>
-    <string name="ai_max_tokens_label">Max tokens per request. Higher allows longer answers but is slower and costs more.</string>
+    <string name="ai_model_placeholder">Model ID to use</string>
+    <string name="ai_model_label">Model ID to use</string>
+    <string name="ai_baseurl_placeholder">Base URL</string>
+    <string name="ai_baseurl_label">Base URL of the API endpoint.</string>
+    <string name="ai_max_tokens_placeholder">Max tokens (default 4096)</string>
+    <string name="ai_max_tokens_label">Max tokens per request. Higher allows longer answers.</string>
     <string name="ai_temperature_placeholder">Temperature (default 0.2)</string>
     <string name="ai_temperature_label">Randomness 0–2. Lower means stable and conservative, higher means more creative.</string>
     <string name="ai_priority_placeholder">Priority (higher = preferred)</string>
@@ -294,13 +298,25 @@
     <string name="ai_preferred_provider">Preferred provider</string>
     <string name="ai_preferred_auto">Auto</string>
     <string name="ai_allow_fallback">Fall back to other providers on failure</string>
-    <string name="ai_offline_only">Offline mode (local templates only)</string>
     <string name="ai_show_commentary">Show AI commentary on the board</string>
     <string name="ai_disable_reasoning">Disable AI reasoning</string>
     <string name="ai_disable_reasoning_hint">Never let the model think first; answers come directly in all modes.</string>
-    <string name="ai_show_ai_plan">Show AI\'s planned move while it thinks</string>
-    <string name="ai_show_ai_plan_hint">While the AI is analyzing, highlight the move it is currently planning on the board.</string>
+    <string name="ai_show_ai_plan">Show KataGo search process</string>
+    <string name="ai_show_ai_plan_hint">Show all returned candidates live as ghost stones: green for the top-ranked, blue for others. With move numbers on, each shows its share of search visits, not winrate or final move probability.</string>
+    <string name="search_candidates_summary">Candidates %1$d · Search visits %2$s</string>
+    <string name="search_pass_share">Pass: %1$s</string>
     <string name="ai_provider_list">Providers</string>
+    <string name="ai_add_provider">Add provider</string>
+    <string name="ai_add_provider_title">Add AI Provider</string>
+    <string name="ai_no_providers">No providers yet. Add your own provider with its Base URL, API key and model ID.</string>
+    <string name="ai_remove_provider">Remove</string>
+    <string name="ai_name_label">Provider name</string>
+    <string name="ai_name_placeholder">Name shown in the provider list</string>
+    <string name="ai_protocol_label">API protocol</string>
+    <string name="ai_protocol_openai">OpenAI-compatible</string>
+    <string name="ai_protocol_anthropic">Anthropic Claude (native)</string>
+    <string name="ai_protocol_gemini">Google Gemini (native)</string>
+    <string name="ai_required_fields">Enter a provider name, Base URL and Model ID first.</string>
     <string name="onboarding_title">KataGO</string>
     <string name="onboarding_subtitle">Play Go with a built-in KataGo engine and cloud AI commentary.</string>
     <string name="onboarding_get_started">Get started</string>
@@ -331,4 +347,21 @@
     <string name="onboarding_feature_engine_desc">https://github.com/ChuiShui233. Follow me!</string>
     <string name="onboarding_feature_ai_title">AI conversational commentary</string>
     <string name="onboarding_feature_ai_desc">Live win rate, score lead and mistake analysis via AI chat.</string>
+    <string name="focus_study_action">Focus study</string>
+    <string name="focus_study_stop">End focus</string>
+    <string name="focus_study_title">Focus study</string>
+    <string name="focus_study_desc">Choose one empty point to send extra search to that move. Focused visits are added on top of normal exploration: they do not count toward the root’s visits or the usual visit/playout limits, but they still use thinking time and obey the max-time limit.</string>
+    <string name="focus_study_notice">Available on your turn while the engine is idle. While focus study is on, tapping the board only selects or changes the focused point and never plays a stone. Tap the highlighted focus button again or “End focus” to leave; focused visits shown on the board include these extra visits.</string>
+    <string name="focus_study_strength">Focus intensity: %1$d%%</string>
+    <string name="focus_study_strength_hint">Higher values send more playouts to the chosen move. 75% is a balanced deep-dive default; the engine keeps some normal search so its visit limits are still reached.</string>
+    <string name="focus_study_start">Choose a point</string>
+    <string name="focus_study_pick_hint">Focus study: tap an empty point to deepen that move</string>
+    <string name="focus_study_status_pending">★ %1$s · waiting for focused search data…</string>
+    <string name="focus_study_status">★ %1$s · %2$s visits · Black winrate %3$s</string>
+    <string name="focus_study_status_no_winrate">★ %1$s · %2$s visits</string>
+    <string name="visit_cap_label">Opponent visit cap (experimental)</string>
+    <string name="visit_cap_hint">Model the opponent as searching only N visits per position. 0 = off; valid values are 2 or larger. Choose a cap well above the search-thread count for reliable modeling. This teaching/analysis model can make play weaker against stronger opponents. Takes effect from the next game.</string>
+    <string name="visit_cap_thread_warning">This cap is not well above the %1$d search threads; increase it for more reliable modeling.</string>
+    <string name="visit_cap_off">0 (off)</string>
+    <string name="visit_cap_badge">Opponent cap %1$d</string>
 </resources>

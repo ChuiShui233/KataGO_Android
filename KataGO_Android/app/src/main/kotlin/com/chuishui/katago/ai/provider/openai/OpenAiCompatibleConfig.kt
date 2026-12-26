@@ -15,6 +15,12 @@ data class OpenAiCompatibleConfig(
      */
     val useMaxCompletionTokens: Boolean = false,
     /**
+     * For generic user-added endpoints: use `max_completion_tokens` only for
+     * GPT-5 reasoning models that require it, and the widely supported
+     * `max_tokens` for other model IDs (gpt-4o-mini, deepseek-chat, ...).
+     */
+    val modernTokenFieldForReasoningOnly: Boolean = false,
+    /**
      * Reasoning models (gpt-5, kimi-k2 and newer) reject any `temperature`
      * other than their fixed default, so the field must be omitted entirely.
      * False for vendors whose default model is a reasoning model.

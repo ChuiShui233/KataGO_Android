@@ -1,0 +1,15 @@
+<resources>
+    <string name="diagnostics_title">引擎日志与性能</string>
+    <string name="diagnostics_startup">启动时显示引擎日志</string>
+    <string name="diagnostics_log">日志</string>
+    <string name="diagnostics_perf">性能分析</string>
+    <string name="diagnostics_empty">正在等待引擎输出…</string>
+    <string name="diagnostics_searching">当前搜索</string>
+    <string name="diagnostics_last">上次搜索</string>
+    <string name="diagnostics_visits">根节点访问次数</string>
+    <string name="diagnostics_time">搜索用时</string>
+    <string name="diagnostics_search_hint">用时从发送 GTP 指令计至收到完整响应，包含等待时间。速度按本次搜索首次至最近一次采样的根节点访问增量计算。数据不足时显示「—」。</string>
+    <string name="diagnostics_process">应用进程</string>
+    <string name="diagnostics_threads">线程数</string>
+    <string name="diagnostics_process_hint">常驻内存和线程数统计整个应用进程，包含进程内的 OpenCL 引擎，不含独立运行的 CPU 引擎。</string>
+</resources>

@@ -1,5 +1,7 @@
 package com.chuishui.katago.goai
 
+import com.chuishui.katago.ai.tools.AiTool
+
 /** What kind of AI commentary is requested. */
 enum class GoAiEventType {
     MISTAKE,
@@ -46,6 +48,8 @@ data class GoAiContext(
     val boardText: String? = null,
     /** Full board serialized as JSON (board data only) for global analysis. */
     val boardJson: String? = null,
+    /** Local tools the model may call while answering (live KataGo data, board, history). */
+    val tools: List<AiTool> = emptyList(),
 ) {
     fun toEvent(type: GoAiEventType): GoAiEvent = GoAiEvent(
         type = type,

@@ -1,0 +1,11 @@
+<resources>
+    <string name="profile_title">Spielerprofile</string>
+    <string name="profile_human">Dein Anzeigename</string>
+    <string name="profile_ai">Anzeigename der KI</string>
+    <string name="profile_choose">Profilbild wählen</string>
+    <string name="profile_remove">Profilbild entfernen</string>
+    <string name="profile_reset_name">Name zurücksetzen</string>
+    <string name="profile_crop_avatar">Profilbild zuschneiden</string>
+    <string name="profile_crop_background">Hintergrund zuschneiden</string>
+    <string name="profile_image_error">Das Bild konnte nicht geöffnet oder gespeichert werden. Bitte wähle ein anderes Bild oder prüfe den freien Speicherplatz.</string>
+</resources>

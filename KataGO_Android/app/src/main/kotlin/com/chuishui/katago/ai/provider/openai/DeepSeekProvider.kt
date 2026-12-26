@@ -17,7 +17,7 @@ class DeepSeekProvider internal constructor(
         apiKey = apiKey,
         defaultModel = defaultModel,
     ),
-    capabilities = AiCapabilities(),
+    capabilities = AiCapabilities(supportsToolCalling = true),
     httpClient = httpClient,
 ) {
     companion object {

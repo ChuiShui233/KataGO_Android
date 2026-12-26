@@ -91,6 +91,8 @@ In addition to a basic set of [GTP commands](https://www.lysator.liu.se/~gunnar/
          * `avoid PLAYER VERTEX,VERTEX,... UNTILDEPTH` - Prohibit the search from exploring the specified moves for the specified player, until `UNTILDEPTH` ply deep in the search.
             * May be supplied multiple times with different `UNTILDEPTH` for different sets of moves. The behavior is unspecified if a move is specified more than once with different `UNTILDEPTH`.
          * `allow PLAYER VERTEX,VERTEX,... UNTILDEPTH` - Equivalent to `avoid` on all vertices EXCEPT for the specified vertices. Can only be specified once, and cannot be specified at the same time as `avoid`.
+         * `focus VERTEX[:WEIGHT],VERTEX[:WEIGHT],... PROB` - Direct extra search into the specified moves for the player to move. Each playout from the root is redirected with probability `PROB` into one of the specified moves, as a weightless visit that does not count toward the root's own visits or value. `PROB` is a probability from 0 to 1. It is capped at 0.99 so that the root keeps receiving some visits and visit limits are still reached. The move is chosen at random in proportion to the weights. Weights are positive numbers and default to 1 when omitted. For example `focus C3:3,D4 0.5` sends three quarters of the focused playouts to C3 and one quarter to D4. Such visits also do not count toward visit or playout limits, so focusing adds search on top of the normal search rather than replacing part of it. The reported `visits` of a focused move include these extra visits. Moves that are illegal or excluded by `avoid` or `allow` are ignored. Can only be specified once.
+            * To change or cancel the focus while analyzing, send the analyze command again with a different `focus` or without one. If the other arguments are unchanged, the search tree is kept across such re-sends, so no search progress is lost.
       * Output format:
          * Outputted lines look like `info move E4 visits 1178 winrate 4802 prior 2211 lcb 4781 order 0 pv E4 E3 F3 D3 F4 P4 P3 O3 Q3 O4 K3 Q6 S6 E16 E17 info move P16 visits 1056 winrate 4796 prior 2206 lcb 4769 order 1 pv P16 P17 O17 Q17 O16 E16 E17 F17 D17 F16 K17 D14 B14 P3 info move E3 visits 264 winrate 4752 prior 944 lcb 4722 order 2 pv E3 D5 P16 P17 O17 Q17 O16 E17 H17 D15 C15 D14 info move E16 visits 262 winrate 4741 prior 1047 lcb 4709 order 3 pv E16 P4 P3 O3 Q3 O4 P16 P17 O17 Q17 O16 Q14`
          * `info` - Indicates the start of information for a new possible move
@@ -222,10 +224,13 @@ In addition to a basic set of [GTP commands](https://www.lysator.liu.se/~gunnar/
         * Does NOT report `whiteScoreSelfplay` or `varTimeLeft`
         * The reason for these naming differences is that the human SL model was NOT trained report to "lead" (i.e. how many points would need to change hands to make the game fair), and was NOT trained to predict self-play either. Instead, it was trained to predict the average *final* score of the game, inclusive of human biases/tilt, players in the games appearing to be of different skill levels, etc. Note that this score prediction will also be significantly biased in unknown ways due to many human games in training data ending in resignation, timeout, and not providing a reliable score.
 
-  * `kata-get-param PARAM`, `kata-set-param PARAM VALUE`
+  * `kata-get-param PARAM`, `kata-set-param PARAM VALUE`, `kata-set-param PARAM`
      * Get a parameter or set a parameter to a given value.
+     * With no `VALUE`, reset the parameter to KataGo's built-in default, ignoring any value for it in the config file. For example, `kata-set-param humanSLProfile` stops using a human SL profile.
+     * If a setting is rejected, the command returns a GTP error and leaves the current parameter settings unchanged.
      * Almost any search-related parameter in the GTP config can be retrieved or set. Some of the notable ones are:
         * `playoutDoublingAdvantage (float)`. See documentation for this parameter in [the example config](../cpp/configs/gtp_example.cfg). Setting this via this command affects the value used for analysis, and affects play only if the config is not already set to use `dynamicPlayoutDoublingAdvantageCapPerOppLead`.
+        * `visitCapContempt (int)`. Model the opponent as searching with only this many visits per position (at least 2, or set to 0 to disable), see documentation for this parameter in [the example config](../cpp/configs/gtp_example.cfg). Affects both play and analysis.
         * `analysisWideRootNoise (float)`. See documentation for this parameter in [the example config](../cpp/configs/gtp_example.cfg)
         * `numSearchThreads (int)`. The number of CPU threads to use in parallel, see documentation for this parameter in [the example config](../cpp/configs/gtp_example.cfg).
         * `maxVisits (int), maxPlayouts (int), maxTime (float)`. Set or override one or more limits on the search, see [the example config](../cpp/configs/gtp_example.cfg). KataGo will obey the *combination* of all three.
@@ -244,7 +249,8 @@ In addition to a basic set of [GTP commands](https://www.lysator.liu.se/~gunnar/
      * Get the current values of all parameters as a JSON dictionary.
 
   * `kata-set-params PARAMS`
-     * Set multiple parameters at once. `PARAMS` should be a JSON dictionary of parameter names and values.
+     * Set multiple parameters at once. `PARAMS` should be a JSON dictionary of parameter names and values. An empty string value resets that parameter to KataGo's built-in default, the same as `kata-set-param PARAM` with no value.
+     * All settings are validated before any are applied. Invalid JSON or a rejected setting returns a GTP error and leaves all current parameter settings unchanged.
 
   * `kata-get-models`
      * Returns a JSON array with information about the loaded models (main model and human SL model if available).
@@ -259,7 +265,7 @@ In addition to a basic set of [GTP commands](https://www.lysator.liu.se/~gunnar/
      * Prints the result, in some user-readable format.
      * Will halt any ongoing search, may have the side effect of clearing the nn cache.
   * `printsgf [FILENAME]`
-     * Dumps the current position as a static sgf file to FILENAME, or as output if FILENAME missing or "-".
+     * Dumps the current game as a static sgf file to FILENAME, or as output if FILENAME missing or "-". The sgf contains the game from its starting position through all moves made, under the current rules.
 
 ----
 

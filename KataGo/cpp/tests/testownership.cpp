@@ -26,13 +26,12 @@ void Tests::runOwnershipTests(const string& configFile, const string& modelFile)
   {
     Setup::initializeSession(cfg);
     const int expectedConcurrentEvals = params.numThreads;
-    const int defaultMaxBatchSize = std::max(8,((params.numThreads+3)/4)*4);
     const bool requireExactNNLen = false;
     const bool disableFP16 = false;
     const string expectedSha256 = "";
     nnEval = Setup::initializeNNEvaluator(
       modelFile,modelFile,expectedSha256,cfg,logger,seedRand,expectedConcurrentEvals,
-      nnXLen,nnYLen,defaultMaxBatchSize,requireExactNNLen,disableFP16,
+      nnXLen,nnYLen,Setup::MaxBatchSizeRequest::fromConcurrency(),requireExactNNLen,disableFP16,
       Setup::SETUP_FOR_GTP
     );
   }
@@ -41,7 +40,7 @@ void Tests::runOwnershipTests(const string& configFile, const string& modelFile)
 
   auto runOnBoard = [&](const Board& board, const Rules& rules) {
     Player nextPla = P_BLACK;
-    BoardHistory hist(board,nextPla,rules,0,false);
+    BoardHistory hist(board,nextPla,rules,0,BoardHistoryModes(false,false));
     int64_t numVisits = 100;
     vector<double> ownership = PlayUtils::computeOwnership(bot,board,hist,nextPla,numVisits);
     cout << "=================================================================================" << endl;
@@ -194,4 +193,33 @@ o.xx.ox..........
 
   delete bot;
   delete nnEval;
+}
+
+void Tests::runNearEndByOwnershipTests() {
+  cout << "Running near end by ownership tests" << endl;
+
+  //Checks the largest count of affected locations that is still accepted, for each kind of count.
+  auto testBoard = [&](int xSize, int ySize, int nnXLen, int nnYLen, int maxAccepted) {
+    Board board(xSize,ySize);
+    for(int count = maxAccepted; count <= maxAccepted+1; count++) {
+      for(int kind = 0; kind < 3; kind++) {
+        //Locations off the board are left unsettled to check that they are ignored.
+        vector<double> ownershipIfBlackFirst(nnXLen*nnYLen, 0.0);
+        vector<double> ownershipIfWhiteFirst(nnXLen*nnYLen, 0.0);
+        for(int y = 0; y<ySize; y++) {
+          for(int x = 0; x<xSize; x++) {
+            int pos = NNPos::xyToPos(x,y,nnXLen);
+            bool affected = y * xSize + x < count;
+            ownershipIfBlackFirst[pos] = (affected && kind == 0) ? 0.5 : 1.0;
+            ownershipIfWhiteFirst[pos] = (affected && kind == 1) ? 0.5 : (affected && kind == 2) ? -1.0 : 1.0;
+          }
+        }
+        bool expected = count <= maxAccepted;
+        testAssert(PlayUtils::isGameNearEndByOwnership(board,ownershipIfBlackFirst,ownershipIfWhiteFirst,nnXLen) == expected);
+      }
+    }
+  };
+  testBoard(19,19,19,19,42);
+  testBoard(9,9,19,19,14);
+  testBoard(13,7,19,19,15);
 }

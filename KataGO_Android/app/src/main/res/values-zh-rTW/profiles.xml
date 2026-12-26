@@ -1,0 +1,11 @@
+<resources>
+    <string name="profile_title">棋手資料</string>
+    <string name="profile_human">我的名稱</string>
+    <string name="profile_ai">AI 名稱</string>
+    <string name="profile_choose">選擇頭像</string>
+    <string name="profile_remove">移除頭像</string>
+    <string name="profile_reset_name">重設名稱</string>
+    <string name="profile_crop_avatar">裁切頭像</string>
+    <string name="profile_crop_background">裁切背景</string>
+    <string name="profile_image_error">無法開啟或儲存圖片，請更換圖片或檢查可用儲存空間。</string>
+</resources>

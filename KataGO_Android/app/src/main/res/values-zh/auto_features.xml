@@ -1,0 +1,20 @@
+<resources>
+    <string name="search_status_inline">%1$s · 候选 %2$d · 搜索访问 %3$s</string>
+    <string name="undo_confirm_title">确认悔棋？</string>
+    <string name="undo_confirm_message">将撤回最近的两手棋，并清除对应的分析记录。</string>
+    <string name="undo_confirm_dont_ask">当前对局不再提示</string>
+    <string name="pass_confirm_title">确认虚着？</string>
+    <string name="pass_confirm_message">虚着会将行棋权交给对手；连续两次虚着将结束对局。</string>
+    <string name="auto_save_label">自动存档</string>
+    <string name="auto_save_hint">对局中按设定的间隔自动保存恢复点，手动存档会单独保留。</string>
+    <string name="auto_save_interval_label">自动存档间隔</string>
+    <string name="auto_save_interval_hint">每隔多少手自动保存一次恢复点（1–20 手，1 表示每手都保存）。</string>
+    <plurals name="auto_save_interval_value">
+        <item quantity="other">每 %1$d 手</item>
+    </plurals>
+    <string name="manual_saves_count">手动存档 (%1$d)</string>
+    <string name="auto_saves_count">自动存档 (%1$d)</string>
+    <string name="no_auto_saves">暂无自动存档</string>
+    <string name="board_animations_label">棋盘动画</string>
+    <string name="board_animations_hint">为落子和搜索提示显示过渡动画；关闭后棋子立即出现，落子也会立即交给引擎思考。</string>
+</resources>

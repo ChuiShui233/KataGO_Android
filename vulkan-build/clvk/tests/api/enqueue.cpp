@@ -82,7 +82,7 @@ TEST_F(WithCommandQueue, KernelNoArguments) {
     // Dispatch kernel
     size_t gws = 1;
     size_t lws = 1;
-    cl_event event;
+    holder<cl_event> event;
     EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, &lws, 0, nullptr, &event);
 
     // Complete execution
@@ -91,7 +91,6 @@ TEST_F(WithCommandQueue, KernelNoArguments) {
     // Check the kernel ran successfully
     cl_int status;
     GetEventInfo(event, CL_EVENT_COMMAND_EXECUTION_STATUS, &status);
-    clReleaseEvent(event);
     ASSERT_EQ(status, CL_COMPLETE);
 }
 
@@ -407,9 +406,8 @@ TEST_F(WithCommandQueue, FinishAfterFlush) {
     auto kernel = CreateKernel(source, "test");
 
     size_t gws = 1;
-    cl_event uev = uevent;
-    cl_event kevent;
-    EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, nullptr, 1, &uev, &kevent);
+    EnqueueNDRangeKernel(kernel, 1, nullptr, &gws, nullptr, 1, &uevent,
+                         nullptr);
 
     Flush();
 
@@ -447,9 +445,9 @@ TEST_F(WithCommandQueue, EnqueueTooManyCommands) {
         CLVK_CONFIG_GET(max_entry_points_instances);
 
     static const char* program_source = R"(
-    kernel void test_simple(global uint* out, uint id)
+    kernel void test_simple(image2d_t write_only img, uint id)
     {
-        out[id] = id;
+        write_imagef(img, (int2)(0, 0), (float4)((float)id, 0.0f, 0.0f, 0.0f));
     }
     )";
 
@@ -463,16 +461,27 @@ TEST_F(WithCommandQueue, EnqueueTooManyCommands) {
     // Create kernel
     auto kernel = CreateKernel(program_source, "test_simple");
 
-    // Create buffer
-    size_t buffer_size = NUM_INSTANCES * sizeof(cl_uint);
-    auto buffer = CreateBuffer(CL_MEM_WRITE_ONLY | CL_MEM_ALLOC_HOST_PTR,
-                               buffer_size, nullptr);
+    // Create image
+    cl_image_format format = {CL_RGBA, CL_FLOAT};
+    cl_image_desc desc = {
+        CL_MEM_OBJECT_IMAGE2D, // image_type
+        1,                     // image_width
+        1,                     // image_height
+        1,                     // image_depth
+        1,                     // image_array_size
+        0,                     // image_row_pitch
+        0,                     // image_slice_pitch
+        0,                     // num_mip_levels
+        0,                     // num_samples
+        nullptr,               // buffer
+    };
+    auto image = CreateImage(CL_MEM_WRITE_ONLY, &format, &desc);
 
     // Dispatch kernel
     size_t gws = 1;
     size_t lws = 1;
 
-    SetKernelArg(kernel, 0, buffer);
+    SetKernelArg(kernel, 0, image);
     cl_uint i;
     for (i = 0; i < NUM_INSTANCES; i++) {
         SetKernelArg(kernel, 1, &i);
@@ -544,14 +553,29 @@ TEST_F(WithCommandQueue, EnqueueTooManyCommandsWithRetry) {
     Finish();
 }
 
+TEST_F(WithCommandQueue, VkBeginCommandBufferError) {
+    static const char* program_source = R"(
+    kernel void test_simple() {}
+    )";
+
+    auto cfg = CLVK_CONFIG_SCOPED_OVERRIDE(force_cvk_command_buffer_begin_error,
+                                           bool, true, true);
+    auto kernel = CreateKernel(program_source, "test_simple");
+
+    size_t gws = 1;
+    size_t lws = 1;
+    cl_int err = clEnqueueNDRangeKernel(m_queue, kernel, 1, nullptr, &gws, &lws,
+                                        0, nullptr, nullptr);
+    ASSERT_EQ(err, CL_OUT_OF_RESOURCES);
+}
+
 TEST_F(WithCommandQueue, VkEndCommandBufferError) {
     static const char* program_source = R"(
     kernel void test_simple() {}
     )";
 
-    auto cfg_force_descriptor_set_allocation_failure =
-        CLVK_CONFIG_SCOPED_OVERRIDE(force_cvk_command_buffer_end_error, bool,
-                                    true, true);
+    auto cfg = CLVK_CONFIG_SCOPED_OVERRIDE(force_cvk_command_buffer_end_error,
+                                           bool, true, true);
     auto kernel = CreateKernel(program_source, "test_simple");
 
     auto user_event = CreateUserEvent();

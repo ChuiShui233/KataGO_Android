@@ -13,6 +13,12 @@ data class AiChatMessage(
     val boardGrid: List<Char>? = null,
     /** Suggested move vertices highlighted on the main board and in the crop. */
     val tipVertices: List<Int> = emptyList(),
+    /** Assistant turn that requested tools (role="assistant" + toolCalls). */
+    val toolCalls: List<AiToolCall> = emptyList(),
+    /** Tool result turn: links back to the provider call id. */
+    val toolCallId: String? = null,
+    /** Tool name, needed by providers (Gemini) that match results by name. */
+    val toolName: String? = null,
 )
 
 /**
@@ -24,7 +30,7 @@ data class AiChatMessage(
 data class AiRequest(
     val systemPrompt: String = "",
     val userPrompt: String,
-    val maxTokens: Int = 256,
+    val maxTokens: Int = 4096,
     val temperature: Double = 0.2,
     val model: String? = null,
     val responseFormat: ResponseFormat = ResponseFormat.TEXT,
@@ -36,4 +42,8 @@ data class AiRequest(
      * ("low" / "medium" / "high"). Null leaves the provider default.
      */
     val reasoningEffort: String? = null,
+    /** Tools offered to the model for this request. Empty means plain chat. */
+    val tools: List<AiToolDefinition> = emptyList(),
+    /** Optional provider-specific tool-choice override; null uses automatic choice. */
+    val toolChoice: String? = null,
 )

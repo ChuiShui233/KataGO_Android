@@ -1,20 +1,20 @@
 {
   "system-info": {
-    "apiVersion": 4211042,
+    "apiVersion": 4211051,
     "deviceID": 0,
     "deviceName": "llvmpipe (LLVM 22.1.8, 256 bits)",
     "deviceType": "VK_PHYSICAL_DEVICE_TYPE_CPU",
     "driverID": "VK_DRIVER_ID_MESA_LLVMPIPE",
-    "driverInfo": "Mesa 26.1.4 (LLVM 22.1.8)",
+    "driverInfo": "Mesa 26.3.1 (LLVM 22.1.8)",
     "driverName": "llvmpipe",
-    "driverVersion": 109056004
+    "driverVersion": 109064193
   },
   "test-results": {
     "API": {
-      "duration": "00:00:10.199851",
       "has_results": true,
       "results": {
         "binary_create": "pass",
+        "binary_create_with_header": "pass",
         "binary_get": "pass",
         "bool_type": "pass",
         "buffer_properties_queries": "pass",
@@ -83,7 +83,7 @@
         "local_arg_size_zero": "pass",
         "mem_object_destructor_callback": "pass",
         "min_data_type_align_size_alignment": "pass",
-        "min_image_formats": "fail",
+        "min_image_formats": "pass",
         "min_max_address_bits": "pass",
         "min_max_compute_units": "pass",
         "min_max_constant_args": "pass",
@@ -105,6 +105,7 @@
         "min_max_parameter_size": "pass",
         "min_max_queue_properties": "pass",
         "min_max_read_image_args": "pass",
+        "min_max_read_write_image_args": "pass",
         "min_max_samplers": "pass",
         "min_max_single_fp_config": "pass",
         "min_max_thread_dimensions": "pass",
@@ -119,8 +120,12 @@
         "negative_create_context": "pass",
         "negative_create_context_from_type": "pass",
         "negative_create_sub_devices": "skip",
+        "negative_enqueue_invalid_work_dim": "pass",
         "negative_enqueue_map_image": "skip",
         "negative_enqueue_marker_with_wait_list": "pass",
+        "negative_enqueue_non_uniform_work_group_size": "pass",
+        "negative_enqueue_work_group_size_exceeded": "pass",
+        "negative_enqueue_zero_work_group": "pass",
         "negative_get_command_queue_info": "pass",
         "negative_get_context_info": "pass",
         "negative_get_device_and_host_timer": "pass",
@@ -135,7 +140,6 @@
         "negative_invalid_arg_sampler": "pass",
         "negative_invalid_arg_sampler_size": "pass",
         "negative_invalid_arg_size": "pass",
-        "negative_invalid_arg_size_local": "skip",
         "negative_invalid_kernel": "pass",
         "negative_release_command_queue": "pass",
         "negative_release_context": "pass",
@@ -147,7 +151,7 @@
         "negative_set_context_destructor_callback": "pass",
         "negative_set_default_device_command_queue": "pass",
         "negative_set_immutable_memory_to_writeable_kernel_arg": "skip",
-        "negative_set_kernel_arg_invalid_image": "fail",
+        "negative_set_kernel_arg_invalid_image": "pass",
         "negative_set_kernel_arg_invalid_image_msaa": "skip",
         "negative_set_read_write_image_arg": "pass",
         "null_buffer_arg": "fail",
@@ -182,7 +186,6 @@
       "retcode": 1
     },
     "Atomics": {
-      "duration": "00:00:02.502601",
       "has_results": true,
       "results": {
         "atomic_add": "pass",
@@ -202,7 +205,6 @@
       "retcode": 0
     },
     "Basic": {
-      "duration": "01:54:11.867099",
       "has_results": true,
       "results": {
         "arraycopy": "pass",
@@ -246,7 +248,7 @@
         "image_multipass_float_coord": "pass",
         "image_multipass_integer_coord": "pass",
         "image_param": "pass",
-        "image_r8": "skip",
+        "image_r8": "pass",
         "imagearraycopy": "pass",
         "imagearraycopy3d": "pass",
         "imagecopy": "pass",
@@ -321,7 +323,6 @@
       "retcode": 0
     },
     "Buffers": {
-      "duration": "00:00:27.098995",
       "has_results": true,
       "results": {
         "array_info_size": "pass",
@@ -330,6 +331,7 @@
         "buffer_fill_float": "pass",
         "buffer_fill_int": "pass",
         "buffer_fill_long": "pass",
+        "buffer_fill_pattern_lifetime": "pass",
         "buffer_fill_short": "pass",
         "buffer_fill_struct": "pass",
         "buffer_fill_uchar": "pass",
@@ -431,7 +433,6 @@
       "retcode": 1
     },
     "C11 Atomics": {
-      "duration": "00:33:41.865319",
       "has_results": true,
       "results": {
         "atomic_compare_exchange_strong": "pass",
@@ -472,10 +473,10 @@
       "retcode": 0
     },
     "Common Functions": {
-      "duration": "00:00:06.925043",
       "has_results": true,
       "results": {
         "clamp": "pass",
+        "clamp_scalar_bounds": "pass",
         "degrees": "pass",
         "fmax": "pass",
         "fmaxf": "pass",
@@ -497,7 +498,6 @@
       "retcode": 0
     },
     "Compiler": {
-      "duration": "00:00:28.947032",
       "has_results": true,
       "results": {
         "async_build": "pass",
@@ -521,6 +521,7 @@
         "get_program_info_kernel_names": "pass",
         "get_program_info_mult_devices": "skip",
         "get_program_source": "pass",
+        "get_program_source_from_binary": "pass",
         "image_macro": "pass",
         "kernel_name_size": "pass",
         "large_compile": "pass",
@@ -538,6 +539,7 @@
         "multiple_files": "pass",
         "multiple_files_multiple_libraries": "pass",
         "multiple_libraries": "pass",
+        "opencl_c_version_macro": "pass",
         "opencl_c_versions": "pass",
         "options_build_macro": "pass",
         "options_build_macro_existence": "pass",
@@ -578,7 +580,6 @@
       "retcode": 0
     },
     "Compute Info": {
-      "duration": "00:00:00.030099",
       "has_results": true,
       "results": {
         "computeinfo": "pass",
@@ -590,7 +591,6 @@
       "retcode": 0
     },
     "Contractions": {
-      "duration": "00:00:00.330011",
       "has_results": true,
       "results": {
         "contractions_double_0": "pass",
@@ -601,19 +601,18 @@
         "contractions_double_5": "pass",
         "contractions_double_6": "pass",
         "contractions_double_7": "pass",
-        "contractions_float_0": "fail",
-        "contractions_float_1": "fail",
-        "contractions_float_2": "fail",
-        "contractions_float_3": "fail",
-        "contractions_float_4": "fail",
-        "contractions_float_5": "fail",
-        "contractions_float_6": "fail",
-        "contractions_float_7": "fail"
+        "contractions_float_0": "pass",
+        "contractions_float_1": "pass",
+        "contractions_float_2": "pass",
+        "contractions_float_3": "pass",
+        "contractions_float_4": "pass",
+        "contractions_float_5": "pass",
+        "contractions_float_6": "pass",
+        "contractions_float_7": "pass"
       },
-      "retcode": 1
+      "retcode": 0
     },
     "Conversions": {
-      "duration": "00:06:09.835862",
       "has_results": true,
       "results": {
         "conversions": "pass"
@@ -621,7 +620,6 @@
       "retcode": 0
     },
     "Device Partitioning": {
-      "duration": "00:00:00.028028",
       "has_results": true,
       "results": {
         "partition_all": "pass",
@@ -637,7 +635,6 @@
       "retcode": 0
     },
     "Device execution": {
-      "duration": "00:00:00.029869",
       "has_results": true,
       "results": {
         "device_info": "skip",
@@ -656,7 +653,6 @@
       "retcode": 0
     },
     "Device timer": {
-      "duration": "00:00:05.030460",
       "has_results": true,
       "results": {
         "device_and_host_timers": "pass",
@@ -665,7 +661,6 @@
       "retcode": 0
     },
     "Events": {
-      "duration": "00:00:07.053493",
       "has_results": true,
       "results": {
         "callback_on_error_enqueue_command": "pass",
@@ -702,7 +697,6 @@
       "retcode": 0
     },
     "External memory and synchronisation": {
-      "duration": "00:00:00.107967",
       "has_results": true,
       "results": {
         "test_buffer_multiImport_diffCtx": "skip",
@@ -726,7 +720,6 @@
       "retcode": 0
     },
     "Generic Address Space": {
-      "duration": "00:00:00.026668",
       "has_results": true,
       "results": {
         "builtin_functions": "skip",
@@ -756,7 +749,6 @@
       "retcode": 0
     },
     "Geometric Functions": {
-      "duration": "00:00:01.615572",
       "has_results": true,
       "results": {
         "geom_cross": "pass",
@@ -771,7 +763,6 @@
       "retcode": 0
     },
     "Half Ops": {
-      "duration": "00:00:12.303501",
       "has_results": true,
       "results": {
         "roundTrip": "pass",
@@ -791,7 +782,6 @@
       "retcode": 0
     },
     "Images (API Info)": {
-      "duration": "00:00:27.529710",
       "has_results": true,
       "results": {
         "1D": "pass",
@@ -804,7 +794,6 @@
       "retcode": 0
     },
     "Images (Kernel Methods)": {
-      "duration": "00:00:25.092465",
       "has_results": true,
       "results": {
         "1D": "pass",
@@ -817,7 +806,6 @@
       "retcode": 0
     },
     "Images (Samplerless max size)": {
-      "duration": "00:00:08.482050",
       "has_results": true,
       "results": {
         "1D": "fail",
@@ -830,7 +818,6 @@
       "retcode": 1
     },
     "Images (Samplerless pitch)": {
-      "duration": "00:00:06.991890",
       "has_results": true,
       "results": {
         "1D": "fail",
@@ -843,7 +830,6 @@
       "retcode": 1
     },
     "Images (Samplerless)": {
-      "duration": "00:00:09.204709",
       "has_results": true,
       "results": {
         "1D": "fail",
@@ -856,7 +842,6 @@
       "retcode": 1
     },
     "Images (clFillImage max size)": {
-      "duration": "00:00:12.224235",
       "has_results": true,
       "results": {
         "1D": "pass",
@@ -869,11 +854,11 @@
       "retcode": 0
     },
     "Images (clFillImage pitch)": {
-      "duration": "00:00:15.471046",
       "has_results": true,
       "results": {
         "1D": "pass",
         "1Darray": "pass",
+        "1Dbuffer": "pass",
         "2D": "pass",
         "2Darray": "pass",
         "3D": "pass"
@@ -881,7 +866,6 @@
       "retcode": 0
     },
     "Images (clFillImage)": {
-      "duration": "00:00:09.211235",
       "has_results": true,
       "results": {
         "1D": "pass",
@@ -894,7 +878,6 @@
       "retcode": 0
     },
     "Images (clReadWriteImage max size)": {
-      "duration": "00:00:03.371741",
       "has_results": true,
       "results": {
         "1D": "pass",
@@ -907,7 +890,6 @@
       "retcode": 0
     },
     "Images (clReadWriteImage pitch)": {
-      "duration": "00:00:09.664103",
       "has_results": true,
       "results": {
         "1D": "pass",
@@ -920,7 +902,6 @@
       "retcode": 0
     },
     "Images (clReadWriteImage)": {
-      "duration": "00:00:08.763832",
       "has_results": true,
       "results": {
         "1D": "pass",
@@ -933,9 +914,19 @@
       "retcode": 0
     },
     "Integer Ops": {
-      "duration": "00:01:39.236740",
       "has_results": true,
       "results": {
+        "char_compare": "pass",
+        "char_logic": "pass",
+        "char_math": "pass",
+        "char_shift": "pass",
+        "extended_bit_ops_extract": "skip",
+        "extended_bit_ops_insert": "skip",
+        "extended_bit_ops_reverse": "skip",
+        "int_compare": "pass",
+        "int_logic": "pass",
+        "int_math": "pass",
+        "int_shift": "pass",
         "integer_abs": "pass",
         "integer_abs_diff": "pass",
         "integer_addAssign": "pass",
@@ -963,48 +954,39 @@
         "integer_sub_sat": "pass",
         "integer_subtractAssign": "pass",
         "integer_upsample": "pass",
+        "long_compare": "pass",
+        "long_logic": "pass",
+        "long_math": "pass",
+        "long_shift": "pass",
         "popcount": "pass",
-        "quick_char_compare": "pass",
-        "quick_char_logic": "pass",
-        "quick_char_math": "pass",
-        "quick_char_shift": "pass",
-        "quick_int_compare": "pass",
-        "quick_int_logic": "pass",
-        "quick_int_math": "pass",
-        "quick_int_shift": "pass",
-        "quick_long_compare": "pass",
-        "quick_long_logic": "pass",
-        "quick_long_math": "pass",
-        "quick_long_shift": "pass",
-        "quick_short_compare": "pass",
-        "quick_short_logic": "pass",
-        "quick_short_math": "pass",
-        "quick_short_shift": "pass",
-        "quick_uchar_compare": "pass",
-        "quick_uchar_logic": "pass",
-        "quick_uchar_math": "pass",
-        "quick_uchar_shift": "pass",
-        "quick_uint_compare": "pass",
-        "quick_uint_logic": "pass",
-        "quick_uint_math": "pass",
-        "quick_uint_shift": "pass",
-        "quick_ulong_compare": "pass",
-        "quick_ulong_logic": "pass",
-        "quick_ulong_math": "pass",
-        "quick_ulong_shift": "pass",
-        "quick_ushort_compare": "pass",
-        "quick_ushort_logic": "pass",
-        "quick_ushort_math": "pass",
-        "quick_ushort_shift": "pass",
+        "short_compare": "pass",
+        "short_logic": "pass",
+        "short_math": "pass",
+        "short_shift": "pass",
+        "uchar_compare": "pass",
+        "uchar_logic": "pass",
+        "uchar_math": "pass",
+        "uchar_shift": "pass",
+        "uint_compare": "pass",
+        "uint_logic": "pass",
+        "uint_math": "pass",
+        "uint_shift": "pass",
+        "ulong_compare": "pass",
+        "ulong_logic": "pass",
+        "ulong_math": "pass",
+        "ulong_shift": "pass",
         "unary_ops_decrement": "pass",
         "unary_ops_full": "pass",
         "unary_ops_increment": "pass",
+        "ushort_compare": "pass",
+        "ushort_logic": "pass",
+        "ushort_math": "pass",
+        "ushort_shift": "pass",
         "vector_scalar": "pass"
       },
       "retcode": 0
     },
     "Math": {
-      "duration": "00:00:13.682464",
       "has_results": true,
       "results": {
         "acos": "pass",
@@ -1111,13 +1093,12 @@
         "tan": "pass",
         "tanh": "pass",
         "tanpi": "pass",
-        "tgamma": "fail",
+        "tgamma": "pass",
         "trunc": "pass"
       },
       "retcode": 1
     },
     "Mem (Host Flags)": {
-      "duration": "00:00:00.040781",
       "has_results": true,
       "results": {
         "mem_host_no_access_buffer": "pass",
@@ -1133,7 +1114,6 @@
       "retcode": 0
     },
     "Multiple Device/Context": {
-      "duration": "00:00:18.462951",
       "has_results": true,
       "results": {
         "context_four_contexts_same_device": "pass",
@@ -1147,7 +1127,6 @@
       "retcode": 1
     },
     "Non-uniform work-group": {
-      "duration": "00:00:08.714873",
       "has_results": true,
       "results": {
         "non_uniform_1d_atomics": "pass",
@@ -1166,7 +1145,6 @@
       "retcode": 0
     },
     "Pipes": {
-      "duration": "00:00:00.030322",
       "has_results": true,
       "results": {
         "pipe_convenience_readwrite_char": "skip",
@@ -1228,7 +1206,6 @@
       "retcode": 0
     },
     "Printf": {
-      "duration": "00:00:01.533300",
       "has_results": true,
       "results": {
         "address_space": "pass",
@@ -1248,6 +1225,7 @@
         "mixed_format_random": "pass",
         "octal": "pass",
         "ptrdiff_t": "skip",
+        "return_value": "pass",
         "size_t": "skip",
         "string": "pass",
         "unsigned": "pass",
@@ -1256,7 +1234,6 @@
       "retcode": 0
     },
     "Profiling": {
-      "duration": "00:00:02.561433",
       "has_results": true,
       "results": {
         "copy_array": "pass",
@@ -1296,7 +1273,6 @@
       "retcode": 0
     },
     "Relationals": {
-      "duration": "00:07:12.975805",
       "has_results": true,
       "results": {
         "relational_all": "pass",
@@ -1320,15 +1296,17 @@
       "retcode": 0
     },
     "SPIR": {
-      "duration": "00:00:00.027796",
       "has_results": false,
       "results": {},
       "retcode": 0
     },
     "SPIR-V": {
-      "duration": "00:00:06.576390",
       "has_results": true,
       "results": {
+        "access_chain_array": "pass",
+        "access_chain_inbounds_array": "pass",
+        "access_chain_inbounds_vector": "pass",
+        "access_chain_vector": "pass",
         "basic_versions": "pass",
         "decorate_aliased": "pass",
         "decorate_alignment": "pass",
@@ -1369,6 +1347,7 @@
         "extinst_printf_operands_scalar_int32": "fail",
         "extinst_printf_operands_scalar_int64": "fail",
         "function_const": "pass",
+        "function_control_optnone": "skip",
         "function_inline": "pass",
         "function_noinline": "pass",
         "function_none": "pass",
@@ -1491,6 +1470,9 @@
         "op_selection_merge_swith_dont_flatten": "pass",
         "op_selection_merge_swith_flatten": "pass",
         "op_selection_merge_swith_none": "pass",
+        "op_spec_constant_build_twice": "pass",
+        "op_spec_constant_compile_link": "pass",
+        "op_spec_constant_compile_twice": "pass",
         "op_spec_constant_double_simple": "skip",
         "op_spec_constant_false_simple": "pass",
         "op_spec_constant_float_simple": "pass",
@@ -1527,7 +1509,7 @@
         "op_vector_float4_extract": "pass",
         "op_vector_float4_insert": "pass",
         "op_vector_half8_extract": "pass",
-        "op_vector_half8_insert": "fail",
+        "op_vector_half8_insert": "pass",
         "op_vector_int4_extract": "pass",
         "op_vector_int4_insert": "pass",
         "op_vector_long2_extract": "pass",
@@ -1535,6 +1517,10 @@
         "op_vector_times_scalar_double": "pass",
         "op_vector_times_scalar_float": "pass",
         "op_vector_times_scalar_half": "pass",
+        "ptr_access_chain_array": "pass",
+        "ptr_access_chain_inbounds_array": "pass",
+        "ptr_access_chain_inbounds_vector": "pass",
+        "ptr_access_chain_vector": "pass",
         "spirv14_copylogical": "skip",
         "spirv14_copymemory_memory_operands": "skip",
         "spirv14_image_operand_signextend": "skip",
@@ -1567,7 +1553,6 @@
       "retcode": 1
     },
     "SVM": {
-      "duration": "00:00:00.029483",
       "has_results": true,
       "results": {
         "svm_allocate_shared_buffer": "skip",
@@ -1577,6 +1562,7 @@
         "svm_enqueue_api": "skip",
         "svm_fine_grain_memory_consistency": "skip",
         "svm_fine_grain_sync_buffers": "skip",
+        "svm_memfill_pattern_lifetime": "skip",
         "svm_migrate": "skip",
         "svm_negative_memcpy_overlap": "skip",
         "svm_pointer_passing": "skip",
@@ -1590,7 +1576,6 @@
       "retcode": 0
     },
     "Select": {
-      "duration": "00:00:09.687830",
       "has_results": true,
       "results": {
         "select_char_char": "pass",
@@ -1619,7 +1604,6 @@
       "retcode": 0
     },
     "Subgroups": {
-      "duration": "00:00:01.823700",
       "has_results": true,
       "results": {
         "barrier_functions_core": "pass",
@@ -1628,14 +1612,14 @@
         "ifp_ext": "skip",
         "sub_group_info_core": "pass",
         "sub_group_info_ext": "skip",
-        "subgroup_functions_ballot": "skip",
+        "subgroup_functions_ballot": "pass",
         "subgroup_functions_clustered_reduce": "skip",
         "subgroup_functions_core": "pass",
         "subgroup_functions_ext": "skip",
-        "subgroup_functions_extended_types": "skip",
+        "subgroup_functions_extended_types": "pass",
         "subgroup_functions_non_uniform_arithmetic": "skip",
         "subgroup_functions_non_uniform_vote": "pass",
-        "subgroup_functions_rotate": "skip",
+        "subgroup_functions_rotate": "pass",
         "subgroup_functions_shuffle": "pass",
         "subgroup_functions_shuffle_relative": "skip",
         "work_item_functions_core": "pass",
@@ -1644,7 +1628,6 @@
       "retcode": 0
     },
     "Thread Dimensions": {
-      "duration": "00:00:25.143841",
       "has_results": true,
       "results": {
         "quick_1d_explicit_local": "pass",
@@ -1657,7 +1640,6 @@
       "retcode": 0
     },
     "Vectors": {
-      "duration": "00:02:17.554554",
       "has_results": true,
       "results": {
         "step_type": "pass",
@@ -1673,7 +1655,6 @@
       "retcode": 0
     },
     "Workgroups": {
-      "duration": "00:00:00.029122",
       "has_results": true,
       "results": {
         "work_group_all": "skip",
@@ -1694,7 +1675,6 @@
       "retcode": 0
     },
     "cl_ext_cxx_for_opencl": {
-      "duration": "00:00:00.028303",
       "has_results": true,
       "results": {
         "cxx_for_opencl_ext": "skip",
@@ -1703,7 +1683,6 @@
       "retcode": 0
     },
     "cl_khr_command_buffer": {
-      "duration": "00:00:00.028141",
       "has_results": true,
       "results": {
         "barrier_wait_list": "skip",
@@ -1829,10 +1808,12 @@
         "printf": "skip",
         "profiling": "skip",
         "profiling_substitute_queue": "skip",
-        "queue_substitute_in_order": "skip",
-        "queue_substitute_out_of_order": "skip",
         "queue_substitution": "skip",
+        "queue_substitution_in_order": "skip",
+        "queue_substitution_out_of_order": "skip",
         "queue_substitution_properties": "skip",
+        "queue_substitution_record_unsupported_prop": "skip",
+        "queue_substitution_record_without_reqd_props": "skip",
         "regular_wait_for_command_buffer": "skip",
         "return_event_callback": "skip",
         "set_kernel_arg_after_enqueue": "skip",
@@ -1841,12 +1822,11 @@
         "user_event_callback": "skip",
         "user_event_wait": "skip",
         "user_events_wait": "skip",
-        "wait_for_sec_queue_event": "pass"
+        "wait_for_sec_queue_event": "skip"
       },
       "retcode": 0
     },
     "cl_khr_semaphore": {
-      "duration": "00:00:00.026987",
       "has_results": true,
       "results": {
         "semaphores_cross_queues_io": "skip",

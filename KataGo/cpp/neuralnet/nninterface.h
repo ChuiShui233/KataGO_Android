@@ -9,6 +9,8 @@
 #include "../neuralnet/desc.h"
 #include "../neuralnet/nninputs.h"
 
+#include <limits>
+
 // Defined in nneval.h
 struct NNResultBuf;
 
@@ -27,8 +29,8 @@ struct InputBuffers;
 // A handle to the loaded neural network model.
 struct LoadedModel;
 
-// Generic interface to neural net inference.
-// There is a single CUDA backend.
+// Generic interface to neural net inference, implemented once by each backend (CUDA, ROCm, OpenCL,
+// Eigen, TensorRT, ONNX, Metal, and a dummy backend for builds without one).
 namespace NeuralNet {
   // Call globalInitialize() once upon program startup to construct the net.
   void globalInitialize();
@@ -37,6 +39,43 @@ namespace NeuralNet {
 
   // Print available backend devices
   void printDevices();
+
+  // A short lowercase alphanumeric string identifying any materially-different runtime
+  // configuration of this backend, or the empty string if the compile-time backend name
+  // already says everything (the common case).
+  // Currently only the ONNX backend returns anything: the execution provider selected
+  // by the onnxProvider config key (e.g. "openvino", "directml"),
+  // Used to disambiguate the version that contribute reports to the data server,
+  // so keep results short and stable for a given config.
+  std::string getRuntimeBackendDetail(ConfigParser& cfg);
+
+  // How this backend wants nnMaxBatchSize chosen. Setup::initializeNNEvaluator asks the backend
+  // rather than deriving one number for everybody, because "bigger batches up to the number of
+  // concurrent evaluations" is only right for GPU backends that accept any batch size.
+  enum class BatchPolicy {
+    // Any batch size is fine and larger ones amortize per-call overhead, so size the batch to the
+    // work that can be in flight. Every GPU backend except the fixed-shape cases below.
+    Dynamic,
+    // The graph is compiled for one exact input shape and recompiles whenever it changes, so the
+    // batch size is held constant and short batches are padded up to it (see the ONNX backend's
+    // onnxPadBatch). Wants a batch of about half the evals one device sees at a time, so that two
+    // batches can be in flight per device without the padding wasting many rows.
+    FixedShape,
+    // Batching buys nothing: each evaluation runs single-threaded on a CPU core, with parallelism
+    // coming from many server threads evaluating at once, so a big batch only costs memory. Wants
+    // a small fixed size regardless of concurrency or config. Currently also tells the benchmark
+    // that the server threads are the CPU workers, so it resizes and respawns them per tested
+    // thread count. A CPU-style backend that manages its own parallelism instead should get a new
+    // policy value here rather than reusing this one.
+    CpuLocal,
+  };
+  BatchPolicy getBatchPolicy(ConfigParser& cfg);
+
+  // The number of distinct devices that server threads with these gpu indices will run on, for
+  // per-device sizing such as Setup::computeFixedShapeMaxBatchSize. Most backends identify a
+  // device by the gpu index alone. The ONNX backend's OpenVINO provider instead selects devices
+  // by device-type string, which it reads from the same config keys createComputeContext does.
+  int getNumEffectiveDevices(ConfigParser& cfg, const std::vector<int>& gpuIdxByServerThread);
 
   // Model I/O -----------------------------------------------------------------
 
@@ -47,6 +86,9 @@ namespace NeuralNet {
 
   // Context -------------------------------------------------------------------
 
+  // createComputeContext may modify the loaded model description: the ONNX backend applies its scale8
+  // rescaling here, which changes the post-processing output scale. So callers must read the model's
+  // post-processing parameters only after this returns.
   ComputeContext* createComputeContext(
     // The indices of all gpus that this context will be used for.
     // -1 as an entry indicates to select a default
@@ -83,6 +125,7 @@ namespace NeuralNet {
     int gpuIdxForThisThread,
     int serverThreadIdx
   );
+  // Must accept NULL and do nothing, which NNEvaluator relies on for evaluators without a neural net.
   void freeComputeHandle(ComputeHandle* computeHandle);
 
   bool isUsingFP16(const ComputeHandle* computeHandle);
@@ -90,8 +133,33 @@ namespace NeuralNet {
   // Set whether the handle is currently being used in a warmup mode, returning the previous value.
   // Currently only used during maybeWarmupComputeHandle to indicate for the CUDA backend that failures should
   // be a bit more lenient: during warmup a failed cudnn SDPA execution falls back to the custom kernel and
-  // disables SDPA going forward, whereas outside of warmup such a failure is fatal.
+  // disables SDPA going forward, whereas outside of warmup such a failure is fatal. The CUDA backend
+  // also never captures a CUDA graph during a warmup-mode query.
   bool setIsWarmup(const ComputeHandle* computeHandle, bool isWarmup);
+
+  // The startup warmup that a compute handle needs before it serves queries. The backend only
+  // reports what it needs. NNEvaluator runs the normal variant, or the timing variant when the
+  // caller wants accurate timing (see NNEvaluator::setWarmupForTiming), so the timing variant
+  // should also cover whatever the normal variant needs. Each variant runs, in order:
+  //  - A first pass with the handle in warmup mode (see setIsWarmup): one query at each batch size
+  //    from 1 to warmupModeMaxBatchSize. This always runs at least batch size 1, since GPU
+  //    libraries defer some one-time setup to the first run.
+  //  - A second pass with warmup mode off: one query at each batch size from 1 to
+  //    ordinaryMaxBatchSize, or nothing if that is 0.
+  // NNEvaluator clamps both limits to its max batch size, so ALL_BATCH_SIZES means every batch size
+  // up to that max. The cost of a pass grows with the square of its limit, since the time of a
+  // query grows roughly linearly with its batch size once batches are large.
+  // The default is a single query at batch size 1 in both variants.
+  struct WarmupConfig {
+    static constexpr int ALL_BATCH_SIZES = std::numeric_limits<int>::max();
+    struct Passes {
+      int warmupModeMaxBatchSize = 1;
+      int ordinaryMaxBatchSize = 0;
+    };
+    Passes normal;
+    Passes forTiming;
+  };
+  WarmupConfig getWarmupConfig(const ComputeHandle* computeHandle);
 
   //Input Buffers ---------------------------------------------------------------
 
@@ -114,6 +182,20 @@ namespace NeuralNet {
   // Result: mutably writes the results of the numBatchEltsFilled many parallel neural net evaluations
   // into the NNOutput structs.
   // All outputs are in logits - all final activation functions softmax, tanh, etc. are NOT applied.
+  //
+  // Contract that NNEvaluator relies on (see the Eigen backend's getOutput for a reference implementation):
+  // - numBatchEltsFilled can be any value from 1 to the handle's maxBatchSize. A backend that runs fixed
+  //   shapes pads internally.
+  // - The backend applies inputBufs[nIdx]->symmetry to the spatial input, and the inverse symmetry to the
+  //   policy and ownership outputs. Value and score outputs are not transformed.
+  // - For models whose policy head has optimistic policy channels, the backend mixes the plain and
+  //   optimistic policy logits (including pass) using inputBufs[nIdx]->policyOptimism.
+  // - Ownership is written only if the NNOutput's whiteOwnerMap is not NULL. The caller allocates it and
+  //   sets the NNOutput's nnXLen and nnYLen before the call.
+  // - The metadata input row is read only if the model has metadata input channels.
+  // - Every output field is filled as the model version defines it.
+  // - The input buffers belong to one server thread. getOutput may run concurrently on different compute
+  //   handles that share a ComputeContext and LoadedModel.
   void getOutput(
     ComputeHandle* computeHandle,
     InputBuffers* buffers,

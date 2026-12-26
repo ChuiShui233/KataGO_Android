@@ -5,7 +5,6 @@ data class AiGlobalSettings(
     val autoAnalysisMode: AutoAnalysisMode = AutoAnalysisMode.MAJOR_MISTAKES,
     val preferredProviderId: String = "auto",
     val allowFallback: Boolean = true,
-    val offlineOnly: Boolean = false,
     /** Winrate-drop thresholds (percentage points) used by the mistake detector. */
     val autoThresholdLow: Float = 5f,
     val autoThresholdHigh: Float = 10f,

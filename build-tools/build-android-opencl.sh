@@ -39,7 +39,7 @@ cmake "$SRC" \
   -DOpenCL_LIBRARY="$TMP_OCL_DIR/libOpenCL.so" \
   -DZLIB_INCLUDE_DIR="$NDK_SYSROOT/usr/include" \
   -DZLIB_LIBRARY="$NDK_SYSROOT/usr/lib/aarch64-linux-android/29/libz.so" \
-  -DCMAKE_EXE_LINKER_FLAGS="-rdynamic -L$OCL_LIB_DIR" \
+  -DCMAKE_EXE_LINKER_FLAGS="-rdynamic -L$OCL_LIB_DIR -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
   -G Ninja
 
 # fix build.ninja linker paths
@@ -141,3 +141,4 @@ PATCH
 echo "=== Build complete (arm64-v8a) ==="
 ls -lh "$OUT_LIB"
 readelf -d "$OUT_LIB" 2>/dev/null | grep -iE 'needed|flags|soname' || true
+readelf -lW "$OUT_LIB" 2>/dev/null | grep -E '^  LOAD' || true

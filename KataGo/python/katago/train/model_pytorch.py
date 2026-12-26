@@ -4,6 +4,7 @@
 import math
 import numpy as np
 import torch
+import torch._dynamo
 import torch.nn
 import torch.nn.functional
 import torch.nn.init
@@ -16,12 +17,37 @@ from torch.amp import autocast
 
 from ..train import modelconfigs
 from ..train.trainloop_helpers import env_flag
+from ..train import perf_config
 
 # Under AMP, cast the small cos/sin rotation tables to the input dtype before the
 # batch-sized Q/K rotation, instead of promoting the batch-sized rotation
 # intermediates to FP32. The trigonometric functions themselves remain FP32.
-# Set the environment variable to 0 for a full-FP32 rotation regression comparison.
+# Set the environment variable to 0 for a full-FP32 rotation regression comparison. Only affects the
+# plain PyTorch rotation. The fused Triton path (FUSED_ROPE_BACKWARD) always rotates in FP32.
 LEARNED_ROPE_CAST_TO_INPUT_DTYPE = env_flag("KATAGO_LEARNED_ROPE_CAST_TO_INPUT_DTYPE", default=True)
+# Compute the transformer Q/K/V projections (and the SwiGLU input/gate projections) as one GEMM
+# each over on-the-fly concatenated weights. Set to 0 to run them as separate matmuls.
+FUSED_QKV_PROJ = env_flag("KATAGO_FUSED_QKV_PROJ", default=True)
+# Under fp16/bf16 autocast on CUDA, compute the SwiGLU FFN input projection with the fused
+# Triton dual-GEMM kernel in katago.train.fused_swiglu, which never materializes the two
+# pre-gating intermediates. fp32 (non-autocast) paths, CPU, and export are unaffected.
+FUSED_SWIGLU_KERNEL = env_flag("KATAGO_FUSED_SWIGLU_KERNEL", default=True)
+# On CUDA with learnable RoPE and the fused Q/K/V projection, apply RoPE with the Triton custom ops in
+# katago.train.fused_rope: one forward kernel that rotates and writes Q, K, V in attention layout, and
+# one backward kernel that writes the packed Q/K/V gradient directly. The backward kernel is the main
+# saving. Grouped-query attention and register tokens are not supported and fall back to the plain
+# path. Under torch.compile this is only safe with the per-block compiled trunk, so
+# trainloop_helpers.configure_model_for_compile turns it (and the fused Q/K/V projection) off when the
+# model is compiled as a single graph.
+FUSED_ROPE_BACKWARD = env_flag("KATAGO_FUSED_ROPE_BACKWARD", default=True)
+# With attention_qk_norm and the fused RoPE kernels above, also apply the query-key RMSNorm inside
+# the RoPE forward/backward kernels (katago.train.fused_rope.learnable_rope_qkn).
+FUSED_QK_NORM = env_flag("KATAGO_FUSED_QK_NORM", default=True)
+# With the attention logit penalty and the fused RoPE kernels, have those kernels also compute the
+# squared Q/K row norms the penalty uses and add the penalty's gradient in their backward pass. This
+# replaces an extra pass over the full Q and K gradients in every attention layer. The norms are
+# computed in fp32 before rounding Q and K to the autocast dtype, so they differ at rounding level.
+FUSED_ROPE_PENALTY_NORMS = env_flag("KATAGO_FUSED_ROPE_PENALTY_NORMS", default=True)
 
 EXTRA_SCORE_DISTR_RADIUS = 60
 
@@ -1350,9 +1376,37 @@ GAB_TEMPLATES = "gab_templates"
 TAB_KQ = "tab_kq"
 REGISTER_STATE = "register_state"
 FLEX_BLOCK_MASK = "flex_block_mask"
+# (B, S) int8, nonzero for on-board key positions; used by katago.train.board_attention (see ATTENTION_KERNEL).
+BOARD_KEYMASK = "board_keymask"
 # When present in block_shared_data (training-time attention logit penalty), each attention layer
 # appends its per-(batch,head) differentiable upper bound on pre-mask attention logit magnitude.
 ATTN_LOGIT_UB = "attn_logit_ub"
+# Present when the trunk runs on packed on-board tokens (see Model.packed_tokens): a PackedTokens.
+PACKED_TOKENS = "packed_tokens"
+
+
+@dataclass
+class PackedTokens:
+    """Layout of a packed trunk sequence: the on-board tokens of all boards in the batch, board by board, as one
+    sequence of length T (batch size 1)."""
+    pos: torch.Tensor  # (2, T) int32, each token's board position (row * pos_len + column) and board index
+    cu_seqlens: torch.Tensor  # (B + 1,) int32, board b's tokens are rows cu_seqlens[b] to cu_seqlens[b + 1] - 1
+    max_seqlen: int  # pos_len * pos_len
+
+
+@torch._dynamo.disable
+def _pack_board_tokens(mask):
+    """Packed-sequence layout for the on-board positions of mask (B, 1, H, W). Returns a PackedTokens and the (T,)
+    int64 indices of the packed tokens in the flattened (B * H * W) board layout. Synchronizes with the GPU once to
+    learn T."""
+    batch_size = mask.shape[0]
+    seq_len = mask.shape[2] * mask.shape[3]
+    onboard = mask.reshape(batch_size, seq_len) > 0.5
+    index = onboard.reshape(-1).nonzero().squeeze(1)
+    cu_seqlens = torch.zeros(batch_size + 1, dtype=torch.int32, device=mask.device)
+    cu_seqlens[1:] = torch.cumsum(onboard.sum(dim=1, dtype=torch.int32), dim=0)
+    pos = torch.stack([index % seq_len, index // seq_len]).to(torch.int32)
+    return PackedTokens(pos=pos, cu_seqlens=cu_seqlens, max_seqlen=seq_len), index
 
 
 _flex_attention_compiled = None
@@ -1368,12 +1422,54 @@ def get_flex_attention_fn():
     return _flex_attention_compiled
 
 
-def build_flex_attention_block_mask(mask):
+# Flex attention launch options for query and value head dim 32, the attention shape of every current
+# KataGo transformer. Flex's built-in defaults (torch/_inductor/heuristics/template/triton.py) have no
+# forward entry for head dim 32 and use 64x64 backward tiles on Hopper. These tiles were faster than
+# the defaults on Hopper, Blackwell and Ampere GPUs and no slower on Ada, at 6 to 12 heads; most of the
+# gain is on Hopper.
+#
+# BLOCKS_ARE_CONTIGUOUS lets the kernels step through key blocks by index arithmetic instead of
+# loading each block index. It requires that for every query block, the key blocks of each kind
+# (fully on-board, partially on-board) form one contiguous run. That holds for the masks from
+# build_flex_attention_block_mask: the board is a rectangle in the top-left corner of the
+# pos_len x pos_len grid and the block size (128 unless a performance config chooses another) is at
+# least pos_len, so the blocks containing on-board keys are a prefix of the sequence, and only
+# full-width boards have fully on-board blocks, which then are also a prefix. A mask with any other
+# key pattern must not use these options.
+FLEX_KERNEL_OPTIONS = env_flag("KATAGO_FLEX_KERNEL_OPTIONS", default=True)
+# Which kernel computes attention where flex attention with the board key mask would be used: "flex" (default),
+# or "board" for the Triton kernels in katago/train/board_attention.py, which take the key mask directly and are
+# faster on some GPUs (selected per setup by tune_training_perf.py). "board" needs equal query and value head
+# dims of 16, 32 or 64, and fp16 or bf16 (under autocast); other blocks keep flex attention.
+ATTENTION_KERNEL = perf_config.get_setting("KATAGO_ATTENTION_KERNEL") or "flex"
+if ATTENTION_KERNEL not in ("flex", "board"):
+    raise ValueError(f"KATAGO_ATTENTION_KERNEL must be flex or board, got {ATTENTION_KERNEL!r}")
+_FLEX_HEAD_DIM_32_KERNEL_OPTIONS = {
+    "fwd_BLOCK_M": 128, "fwd_BLOCK_N": 32, "fwd_num_stages": 3, "fwd_num_warps": 4,
+    "bwd_BLOCK_M1": 32, "bwd_BLOCK_N1": 128, "bwd_BLOCK_M2": 128, "bwd_BLOCK_N2": 32,
+    "bwd_num_stages": 3, "bwd_num_warps": 4,
+    "BLOCKS_ARE_CONTIGUOUS": True,
+}
+
+
+def get_flex_kernel_options(q_head_dim, v_head_dim):
+    """kernel_options for flex attention with a build_flex_attention_block_mask mask, or None for
+    flex's defaults."""
+    if FLEX_KERNEL_OPTIONS and q_head_dim == 32 and v_head_dim == 32:
+        return perf_config.kernel_config("flex_head_dim_32", _FLEX_HEAD_DIM_32_KERNEL_OPTIONS)
+    return None
+
+
+def build_flex_attention_block_mask(mask, compile_inner=False):
     """Build a flex-attention BlockMask for the board key-padding mask.
 
     mask: N1HW (or N11S) float 0/1 mask. The result is shared by every
     attention layer in the forward pass. Only key positions are masked.
     Off-board query rows produce garbage exactly like the additive-mask path.
+
+    compile_inner: when called from eager code (not inside an outer torch.compile region),
+    ask create_block_mask to compile its dense-mask construction rather than run the slow
+    eager fallback.
     """
     from torch.nn.attention.flex_attention import create_block_mask
     batch_size = mask.shape[0]
@@ -1383,7 +1479,12 @@ def build_flex_attention_block_mask(mask):
     def mask_mod(b, h, q_idx, kv_idx):
         return mask_bs[b, kv_idx]
 
-    return create_block_mask(mask_mod, batch_size, None, seq_len, seq_len, device=mask.device)
+    block_size = perf_config.kernel_config("flex_block_mask", {"BLOCK_SIZE": 128})["BLOCK_SIZE"]
+    if FLEX_KERNEL_OPTIONS and block_size < mask.shape[-1]:
+        # See FLEX_KERNEL_OPTIONS: BLOCKS_ARE_CONTIGUOUS needs blocks at least as long as a board row.
+        raise ValueError(f"flex_block_mask BLOCK_SIZE {block_size} is smaller than the board width {mask.shape[-1]}")
+    return create_block_mask(mask_mod, batch_size, None, seq_len, seq_len, device=mask.device, BLOCK_SIZE=block_size,
+                             _compile=compile_inner)
 
 
 @dataclass
@@ -2112,11 +2213,27 @@ class TransformerAttentionBlock(torch.nn.Module):
             assert self.q_head_dim % 4 == 0, f"Query head dim must be divisible by 4 for 2D RoPE"
         assert self.num_heads % self.num_kv_heads == 0, \
             f"Query heads ({self.num_heads}) must be divisible by KV heads ({self.num_kv_heads})"
+        # The C++ GPU backends require each projection's total channel count to be a multiple
+        # of 8 so that packed Q/K/V buffers stay 16-byte aligned. Reject at model construction
+        # rather than letting training succeed and inference fail.
+        for proj_name, total in (
+            ("Q", self.num_heads * self.q_head_dim),
+            ("K", self.num_kv_heads * self.q_head_dim),
+            ("V", self.num_kv_heads * self.v_head_dim),
+        ):
+            assert total % 8 == 0, \
+                f"{proj_name} projection total channels ({total}) must be a multiple of 8 for C++ GPU backend compatibility"
 
         self.q_proj = torch.nn.Linear(c_main, self.num_heads * self.q_head_dim, bias=False)
         self.k_proj = torch.nn.Linear(c_main, self.num_kv_heads * self.q_head_dim, bias=False)
         self.v_proj = torch.nn.Linear(c_main, self.num_kv_heads * self.v_head_dim, bias=False)
         self.out_proj = torch.nn.Linear(self.num_heads * self.v_head_dim, c_main, bias=False)
+        # Run the Q, K, V projections as a single GEMM over the concatenated weights.
+        # At these channel widths the projections are memory-bandwidth-bound, so reading the
+        # normalized input once instead of three times (and producing one input-gradient GEMM
+        # instead of three summed ones in backward) is a real saving. Parameters are unchanged:
+        # the concatenation happens on the fly each forward, so checkpoints and export are unaffected.
+        self.fused_qkv_proj = FUSED_QKV_PROJ
 
         # QK-norm: RMSNorm on Q and K per-head before the attention dot product.
         # See ViT-22B, etc.
@@ -2137,6 +2254,15 @@ class TransformerAttentionBlock(torch.nn.Module):
                 "Inline register tokens require learnable RoPE"
 
         self.learnable_rope = config.get("learnable_rope", False) if self.use_rope else False
+        # See FUSED_ROPE_BACKWARD. The remaining conditions are checked per forward.
+        self.fused_rope_backward = (
+            FUSED_ROPE_BACKWARD
+            and self.fused_qkv_proj
+            and self.learnable_rope
+            and self.num_kv_heads == self.num_heads
+            and self.q_head_dim % 2 == 0 and (self.q_head_dim & (self.q_head_dim - 1)) == 0
+            and (self.v_head_dim & (self.v_head_dim - 1)) == 0
+        )
         if self.use_rope:
             if self.learnable_rope:
                 assert self.q_head_dim % 2 == 0, f"Head dim must be even for learnable RoPE, got {self.q_head_dim}"
@@ -2302,15 +2428,76 @@ class TransformerAttentionBlock(torch.nn.Module):
 
         x_norm = self.norm1(x_in)
 
-        q = self.q_proj(x_norm)
-        k = self.k_proj(x_norm)
-        v = self.v_proj(x_norm)
+        use_fused_rope = (
+            self.fused_rope_backward
+            and self.fused_qkv_proj
+            and self.learnable_rope
+            and x_norm.is_cuda
+            and not (self.inline_registers and self.num_rw_registers > 0)
+        )
+        qkv_is_bhsd = False
+        qk_norm_done = False
+        packed = block_shared_data.get(PACKED_TOKENS) if block_shared_data is not None else None
+        if packed is not None:
+            assert input_was_seq and batch_size == 1 and use_fused_rope and self.n_rep == 1 and not (self.use_gab or self.use_tab) \
+                and (FUSED_QK_NORM or not self.use_qk_norm), "packed tokens need the fused RoPE kernels (see Model.supports_packed_tokens)"
+        # With the attention logit penalty active, the fused RoPE kernels can also return the squared
+        # Q and K row norms the penalty needs (see FUSED_ROPE_PENALTY_NORMS). Not with gab/tab, whose
+        # extra query/key channels also enter the penalty, and not with query-key norm applied after the kernel
+        # (FUSED_QK_NORM off), since the penalty needs the norms of the normalized Q and K. With packed tokens
+        # the kernels always provide them (whatever FUSED_ROPE_PENALTY_NORMS says), laid out by board and board
+        # position as in the unpacked case.
+        penalty_norm_batch = 0
+        if (
+            use_fused_rope and (FUSED_ROPE_PENALTY_NORMS or packed is not None) and not (self.use_gab or self.use_tab)
+            and (FUSED_QK_NORM or not self.use_qk_norm)
+            and block_shared_data is not None and ATTN_LOGIT_UB in block_shared_data
+        ):
+            penalty_norm_batch = block_shared_data[ATTN_LOGIT_UB]["num_batch_items"]
+        packed_pos = packed.pos if packed is not None else None
+        penalty_norms = None
+        if self.fused_qkv_proj:
+            qkv_weight = torch.cat([self.q_proj.weight, self.k_proj.weight, self.v_proj.weight], dim=0)
+            qkv = torch.nn.functional.linear(x_norm, qkv_weight)
+            if use_fused_rope and self.use_qk_norm and FUSED_QK_NORM:
+                from .fused_rope import learnable_rope_qkn
+                out = learnable_rope_qkn(
+                    qkv, self.rope_freqs, self.q_norm.weight, self.k_norm.weight, self.q_norm.eps,
+                    self.pos_len, self.num_heads, self.q_head_dim, self.v_head_dim, norm_batch=penalty_norm_batch,
+                    pos=packed_pos,
+                )  # q, k rotated and normalized and v, each (B, H, S, head dim)
+                q, k, v = out[:3]
+                if penalty_norm_batch > 0:
+                    penalty_norms = out[3:]
+                qkv_is_bhsd = True
+                qk_norm_done = True
+            elif use_fused_rope:
+                from .fused_rope import learnable_rope_qkv
+                out = learnable_rope_qkv(
+                    qkv, self.rope_freqs, self.pos_len, self.num_heads, self.q_head_dim, self.v_head_dim,
+                    norm_batch=penalty_norm_batch, pos=packed_pos,
+                )  # q, k rotated and v, each (B, H, S, head dim)
+                q, k, v = out[:3]
+                if penalty_norm_batch > 0:
+                    penalty_norms = out[3:]
+                qkv_is_bhsd = True
+            else:
+                q, k, v = torch.split(
+                    qkv,
+                    [self.q_proj.weight.shape[0], self.k_proj.weight.shape[0], self.v_proj.weight.shape[0]],
+                    dim=-1,
+                )
+        else:
+            q = self.q_proj(x_norm)
+            k = self.k_proj(x_norm)
+            v = self.v_proj(x_norm)
 
-        q = q.view(batch_size, seq_len, self.num_heads, self.q_head_dim)
-        k = k.view(batch_size, seq_len, self.num_kv_heads, self.q_head_dim)
-        v = v.view(batch_size, seq_len, self.num_kv_heads, self.v_head_dim)
+        if not use_fused_rope:
+            q = q.view(batch_size, seq_len, self.num_heads, self.q_head_dim)
+            k = k.view(batch_size, seq_len, self.num_kv_heads, self.q_head_dim)
+            v = v.view(batch_size, seq_len, self.num_kv_heads, self.v_head_dim)
 
-        if self.use_rope:
+        if self.use_rope and not use_fused_rope:
             if self.learnable_rope:
                 # When inline registers are active, use precomputed all_pos_x/all_pos_y
                 # which covers both board and register positions. Otherwise compute from arange.
@@ -2337,9 +2524,10 @@ class TransformerAttentionBlock(torch.nn.Module):
             else:
                 q, k = apply_rotary_emb(q, k, self.cos_cached, self.sin_cached)
 
-        q = q.permute(0, 2, 1, 3)
-        k = k.permute(0, 2, 1, 3)
-        v = v.permute(0, 2, 1, 3)
+        if not qkv_is_bhsd:
+            q = q.permute(0, 2, 1, 3)
+            k = k.permute(0, 2, 1, 3)
+            v = v.permute(0, 2, 1, 3)
 
         if self.n_rep > 1:
             k = k.unsqueeze(2).expand(batch_size, self.num_kv_heads, self.n_rep, seq_len, self.q_head_dim)
@@ -2347,7 +2535,7 @@ class TransformerAttentionBlock(torch.nn.Module):
             v = v.unsqueeze(2).expand(batch_size, self.num_kv_heads, self.n_rep, seq_len, self.v_head_dim)
             v = v.reshape(batch_size, self.num_heads, seq_len, self.v_head_dim)
 
-        if self.use_qk_norm:
+        if self.use_qk_norm and not qk_norm_done:
             q = self.q_norm(q)
             k = self.k_norm(k)
 
@@ -2374,7 +2562,7 @@ class TransformerAttentionBlock(torch.nn.Module):
         ):
             flex_block_mask = block_shared_data[FLEX_BLOCK_MASK]
 
-        if mask is not None and flex_block_mask is None:
+        if mask is not None and flex_block_mask is None and packed is None:
             # For inline registers, mask is N11S and already includes register positions
             # (always 1.0), so seq_len already covers them. For sequence layout, mask is NS1.
             mask_flat = mask.reshape(batch_size, 1, 1, seq_len)
@@ -2417,10 +2605,12 @@ class TransformerAttentionBlock(torch.nn.Module):
         # Training-time attention logit penalty (see Model.attn_logit_penalty_cap): record the
         # differentiable per-(batch,head) upper bound on pre-mask attention logit magnitude,
         #   scale * max_i ||q_i|| * max_j ||k_j|| >= max_ij |scale * q_i . k_j|.
-        # The max deliberately includes off-board garbage positions, since inference backends
-        # compute logits at those positions too before masking, and their magnitudes are what
-        # constrain the fp16-safe additive mask bias constants. (Correct for the extra_kq/gab/tab
-        # path too: there q is pre-multiplied by the true scale and `scale` is 1.0.)
+        # Unpacked, the max includes off-board positions, whose logits inference backends also compute
+        # before masking. With packed tokens (Model.packed_tokens, the default where supported) it covers
+        # on-board positions only. Inference safety against fp16 overflow and the additive mask constants
+        # does not rest on this penalty but on the export-time weight-based bounds, which hold for every
+        # position (see compute_attn_logit_dataless_bounds). (Correct for the extra_kq/gab/tab path too:
+        # there q is pre-multiplied by the true scale and `scale` is 1.0.)
         #
         # Cost notes: computed on only the first `num_batch_items` samples
         # (see attn_logit_penalty_batch_frac) since the hinge dynamics are slow enough that subsampled
@@ -2434,19 +2624,39 @@ class TransformerAttentionBlock(torch.nn.Module):
         if block_shared_data is not None and ATTN_LOGIT_UB in block_shared_data:
             ub_state = block_shared_data[ATTN_LOGIT_UB]
             nb = ub_state["num_batch_items"]
-            qs = q[:nb].float()
-            ks = k[:nb].float()
-            ub_qnorm2 = (qs * qs).sum(dim=-1)  # (B', H, S)
-            ub_knorm2 = (ks * ks).sum(dim=-1)  # (B', H, S)
+            if penalty_norms is not None:
+                ub_qnorm2, ub_knorm2 = penalty_norms  # (B', H, S) each, from the fused RoPE kernels
+            else:
+                qs = q[:nb].float()
+                ks = k[:nb].float()
+                ub_qnorm2 = (qs * qs).sum(dim=-1)  # (B', H, S)
+                ub_knorm2 = (ks * ks).sum(dim=-1)  # (B', H, S)
+            # Clamp guards fully-dead heads (q/k projections decayed to exactly zero):
+            # sqrt(0) has an infinite derivative, and 0 * inf = NaN in backward even when
+            # the hinge is inactive, poisoning every gradient in the model. Below the clamp
+            # the gradient is exactly zero, which is fine: the penalty only pushes norms down.
+            # 1.0 is far below any hinge-active region (ub > cap requires this product to be
+            # >~1e4 even for small caps) and, unlike a tiny epsilon, stays a real floor even
+            # in fp16 (1e-12 underflows to 0) and keeps the backward 1/sqrt factor bounded.
             ub_state["ubs"].append(
-                scale * torch.sqrt(ub_qnorm2.amax(dim=-1) * ub_knorm2.amax(dim=-1))  # (B', H)
+                scale * torch.sqrt((ub_qnorm2.amax(dim=-1) * ub_knorm2.amax(dim=-1)).clamp(min=1.0))  # (B', H)
             )
 
-        if flex_block_mask is not None:
+        if packed is not None:
+            from .board_attention import board_attention_varlen
+            attn_output = board_attention_varlen(q, k, v, packed.cu_seqlens, packed.max_seqlen, scale)
+        elif (flex_block_mask is not None and ATTENTION_KERNEL == "board" and q.dtype in (torch.float16, torch.bfloat16)
+                and self.q_head_dim == self.v_head_dim and self.q_head_dim in (16, 32, 64)):
+            # Shape conditions as in katago.train.board_attention.is_supported, checked here so that triton is only
+            # imported when the kernel is used.
+            from .board_attention import board_attention
+            attn_output = board_attention(q, k, v, block_shared_data[BOARD_KEYMASK], scale)
+        elif flex_block_mask is not None:
             attn_output = get_flex_attention_fn()(
                 q, k, v,
                 block_mask=flex_block_mask,
                 scale=scale,
+                kernel_options=get_flex_kernel_options(self.q_head_dim, self.v_head_dim),
             )
         elif not wants_attn_weights:
             attn_output = torch.nn.functional.scaled_dot_product_attention(
@@ -2515,6 +2725,20 @@ class TransformerFFNBlock(torch.nn.Module):
         if self.use_depthwise_conv:
             self.ffn_dwconv = torch.nn.Conv2d(self.ffn_dim, self.ffn_dim, kernel_size=3, padding=1, groups=self.ffn_dim, bias=False)
         self.ffn_linear2 = torch.nn.Linear(self.ffn_dim, c_main, bias=False)
+        # Run the SwiGLU input and gate projections as one GEMM over the concatenated weights.
+        # Same rationale and same parameter layout as TransformerAttentionBlock.fused_qkv_proj.
+        self.fused_gate_proj = FUSED_QKV_PROJ and self.use_swiglu
+        # See FUSED_SWIGLU_KERNEL. Only shapes the kernel tiles evenly are eligible. Whether it is
+        # actually used is decided per forward, since it also requires autocast to be active.
+        self.fused_swiglu_kernel = False
+        if FUSED_SWIGLU_KERNEL and self.use_swiglu and not self.use_depthwise_conv:
+            from .fused_swiglu import is_supported_shape
+            # The kernel hardcodes SiLU gating.
+            assert isinstance(self.ffn_act, torch.nn.SiLU)
+            self.fused_swiglu_kernel = is_supported_shape(c_main, self.ffn_dim)
+        # Use the persistent variant of the fused kernel (see katago.train.fused_swiglu). Set by
+        # trainloop_helpers.configure_model_for_compile once the model is on its GPU.
+        self.fused_swiglu_persistent = False
 
         self.norm = torch.nn.RMSNorm(c_main, eps=1e-6)
 
@@ -2566,10 +2790,31 @@ class TransformerFFNBlock(torch.nn.Module):
         xn = self.norm(x_in)
 
         if self.use_swiglu:
-            x1 = self.ffn_linear1(xn)
-            x1 = self.ffn_act(x1)
-            x_gate = self.ffn_linear_gate(xn)
-            x1 = x1 * x_gate
+            fused_kernel_dtype = None
+            if (
+                self.fused_swiglu_kernel
+                and xn.is_cuda
+                and torch.is_autocast_enabled("cuda")
+                and torch.get_autocast_dtype("cuda") in (torch.float16, torch.bfloat16)
+            ):
+                fused_kernel_dtype = torch.get_autocast_dtype("cuda")
+            if fused_kernel_dtype is not None:
+                from .fused_swiglu import fused_swiglu
+                x1 = fused_swiglu(
+                    xn.to(fused_kernel_dtype),
+                    self.ffn_linear1.weight.to(fused_kernel_dtype),
+                    self.ffn_linear_gate.weight.to(fused_kernel_dtype),
+                    persistent=self.fused_swiglu_persistent,
+                )
+            else:
+                if self.fused_gate_proj:
+                    w13 = torch.cat([self.ffn_linear1.weight, self.ffn_linear_gate.weight], dim=0)
+                    x1, x_gate = torch.split(torch.nn.functional.linear(xn, w13), self.ffn_dim, dim=-1)
+                else:
+                    x1 = self.ffn_linear1(xn)
+                    x_gate = self.ffn_linear_gate(xn)
+                x1 = self.ffn_act(x1)
+                x1 = x1 * x_gate
         else:
             x1 = self.ffn_linear1(xn)
             x1 = self.ffn_act(x1)
@@ -3006,8 +3251,11 @@ def compute_attn_logit_dataless_bounds(model) -> Dict[str, float]:
     sinks), up to ~200x on layers that don't; see python/tmp/attn_logit_stats/.
 
     Inference backends mask off-board keys with large negative additive constants (-3e4 in fp16;
-    see cpp/neuralnet/cudahelpers.cu and onnxmodelbuilder.cpp), which is correct as long as
-    genuine logit magnitudes stay well below that scale - this bound certifies it from weights alone.
+    see cpp/neuralnet/cudaandrocmhelpers.inc and onnxmodelbuilder.cpp), which is correct as long as
+    genuine logit magnitudes stay well below that scale. Backends that compute the q.k dot product
+    in fp16 (see cpp/neuralnet/cudaflashmma.cuh) overflow when a logit reaches
+    65504/sqrt(q head dim). That limit is the lower of the two. This bound guarantees both limits
+    from the weights alone.
     """
     bounds = {}
     with torch.no_grad():
@@ -3461,7 +3709,8 @@ class Model(torch.nn.Module):
                     block.normactconvq.norm.skip_mask = True
         # Flex-attention with a block mask built once per forward, instead of the
         # additive -inf attention bias whose handling roughly doubles the cost of
-        # the mem-efficient SDPA backend. Same masking semantics (keys only).
+        # the mem-efficient SDPA backend. Same masking semantics (keys only). CUDA only: on other devices
+        # (where Inductor fails to compile flex attention, for example on CPU) the forward uses the bias instead.
         self.use_flex_attention = (
             env_flag("KATAGO_FLEX_ATTENTION", default=True) and trunk_is_plain_transformer
         )
@@ -3473,12 +3722,32 @@ class Model(torch.nn.Module):
         #     mean over heads of relu(logit_upper_bound - cap), differentiable (linear hinge),
         #     over the first B' = ceil(B * attn_logit_penalty_batch_frac) batch items.
         #   self.attn_logit_ub_batch_max: 0-dim detached max of the bound over all layers/samples/heads.
-        # See TransformerAttentionBlock for the bound definition (includes off-board positions).
+        # See TransformerAttentionBlock for the bound definition (with off-board positions unpacked, without them packed).
         # attn_logit_penalty_batch_frac < 1 computes the penalty on a fixed slice of the batch,
         # cutting its (mostly-backward) cost proportionally at the price of gradient variance,
         # which the slow hinge dynamics tolerate. The compiled/DDP graph stays static.
         self.attn_logit_penalty_cap = None
         self.attn_logit_penalty_batch_frac = 1.0
+
+        # When True, Model.forward routes through _forward_per_block_units: an untraced Python loop
+        # over trunk blocks calling separately compiled units, so that under torch.compile each block
+        # runs as its own compiled invocation. Under DDP this lets each block's parameter gradients be
+        # all-reduced before the rest of the backward finishes, and on any GPU count it keeps
+        # convolutions out of the trunk graphs, which the fused RoPE custom ops need (see
+        # FUSED_ROPE_BACKWARD). Only valid when supports_per_block_compile() is true. Set by
+        # trainloop_helpers.configure_model_for_compile (KATAGO_COMPILE_PER_BLOCK). Same math as the
+        # regular path.
+        self.compile_per_block_trunk = False
+
+        # When True (and supports_packed_tokens()), the trunk runs on the on-board tokens only: after the input
+        # embedding they are gathered into one sequence holding every board's tokens one after another, and
+        # scattered back to the full board layout before the trunk-final norm and the heads. All trunk ops except
+        # attention and RoPE act on each token separately; those two use per-token board positions and board
+        # boundaries (see PackedTokens). Outputs equal the unpacked model's up to rounding, except that the
+        # attention logit penalty then only sees on-board queries and keys (unpacked, its bound also includes
+        # off-board rows, whose values never reach on-board outputs). Uses the per-block forward path. Set by
+        # trainloop_helpers.configure_model_for_compile (KATAGO_PACKED_TOKENS).
+        self.packed_tokens = False
 
         if self.trunk_final_rmsnorm:
             spatial = config.get("trunk_rmsnorm_spatial", False)
@@ -3726,6 +3995,11 @@ class Model(torch.nn.Module):
         # float_formatter = "{:.3f}".format
         # np.set_printoptions(formatter={'float_kind':float_formatter}, threshold=1000000, linewidth=10000)
 
+        if self.compile_per_block_trunk or self.packed_tokens:
+            assert input_meta is None and extra_outputs is None, \
+                "per-block compiled trunk does not support metadata inputs or extra outputs"
+            return self._forward_per_block_units(input_spatial, input_global)
+
         mask = input_spatial[:, 0:1, :, :].contiguous()
         mask_sum_hw = torch.sum(mask,dim=(2,3),keepdim=True)
         mask_sum = torch.sum(mask)
@@ -3757,8 +4031,9 @@ class Model(torch.nn.Module):
         if self.tab_module is not None:
             tab_keys, tab_queries = self.tab_module(out, mask)
             block_shared_data[TAB_KQ] = TABKeyQueryData(keys=tab_keys, queries=tab_queries)
-        if self.use_flex_attention:
+        if self.use_flex_attention and mask.is_cuda:
             block_shared_data[FLEX_BLOCK_MASK] = build_flex_attention_block_mask(mask)
+            block_shared_data[BOARD_KEYMASK] = (mask.reshape(mask.shape[0], -1) > 0.5).to(torch.int8)
         if self.attn_logit_penalty_cap is not None:
             pen_batch_items = max(1, int(math.ceil(mask.shape[0] * self.attn_logit_penalty_batch_frac)))
             block_shared_data[ATTN_LOGIT_UB] = {"num_batch_items": pen_batch_items, "ubs": []}
@@ -4050,6 +4325,167 @@ class Model(torch.nn.Module):
                 out_seki,
                 out_scorebelief_logprobs,
             ),)
+
+    # ---- Per-block compiled trunk (see compile_per_block_trunk) ---------------------------------
+    #
+    # torch.compile unrolls a traced Python loop into one graph, so to get a separate compiled
+    # invocation (and therefore a separate autograd node) per trunk block, the loop itself must
+    # not be traced. _forward_per_block_units is excluded from tracing (torch._dynamo.disable with
+    # recursive=False) and calls three kinds of compiled units: the embedding, one call per block
+    # of the block unit, and the trunk-final/heads section. With torch._dynamo.config's default
+    # inline_inbuilt_nn_modules=True, dynamo does not specialize the block unit on the block's
+    # identity (nn.Module arguments are inlined with their parameters as graph inputs), so all
+    # blocks share one compiled graph per (first block or not, train/eval) variant. With that config
+    # set to False every block would get its own graph and exhaust the recompile limit.
+    # Each unit adds the previous block's residual at its start, so that add fuses into the
+    # block's first norm just as it does in the single-graph path. The flex-attention block mask
+    # is built between units.
+
+    def disable_fused_attention_kernels(self) -> bool:
+        """Turn off the fused Q/K/V projection and the fused RoPE custom ops in every attention block
+        (see trainloop_helpers.configure_model_for_compile). Returns whether anything changed."""
+        changed = False
+        for m in self.modules():
+            if isinstance(m, TransformerAttentionBlock) and (m.fused_qkv_proj or m.fused_rope_backward):
+                m.fused_qkv_proj = False
+                m.fused_rope_backward = False
+                changed = True
+        return changed
+
+    def supports_per_block_compile(self) -> bool:
+        return (
+            all(bk[1] in _TRANSFORMER_SEQ_LAYOUT_KINDS for bk in self.block_kind)
+            and not self.has_intermediate_head
+            and not self.use_trunk_channel_gate
+            and not self.use_trunk_residual_backout
+            and not self.use_rw_registers
+            and self.metadata_encoder is None
+            and self.gab_template_mlp is None
+            and self.tab_module is None
+        )
+
+    def supports_packed_tokens(self) -> bool:
+        if not (self.supports_per_block_compile() and self.transformer_seq_layout):
+            return False
+        from .board_attention import is_supported
+        for m in self.modules():
+            if isinstance(m, TransformerAttentionBlock):
+                if not (m.fused_qkv_proj and m.fused_rope_backward and m.learnable_rope and m.n_rep == 1
+                        and not m.inline_registers and not (m.use_gab or m.use_tab)
+                        and (FUSED_QK_NORM or not m.use_qk_norm)
+                        and is_supported(m.q_head_dim, m.v_head_dim)):
+                    return False
+        return True
+
+    @torch._dynamo.disable(recursive=False)
+    def _forward_per_block_units(self, input_spatial, input_global):
+        assert self.supports_per_block_compile()
+        out, mask, mask_sum_hw, mask_sum = self._per_block_embed(input_spatial, input_global)
+        batch_size, _, orig_H, orig_W = mask.shape
+
+        block_shared_data = {}
+        if self.attn_logit_penalty_cap is not None:
+            pen_batch_items = max(1, int(math.ceil(batch_size * self.attn_logit_penalty_batch_frac)))
+            block_shared_data[ATTN_LOGIT_UB] = {"num_batch_items": pen_batch_items, "ubs": []}
+
+        packed_index = None
+        if self.packed_tokens:
+            assert self.transformer_seq_layout
+            packed, packed_index = _pack_board_tokens(mask)
+            block_shared_data[PACKED_TOKENS] = packed
+            out = out.reshape(batch_size * orig_H * orig_W, -1).index_select(0, packed_index).unsqueeze(0)
+            block_mask = torch.ones((1, packed_index.shape[0], 1), dtype=mask.dtype, device=mask.device)
+            # The number of tokens changes from batch to batch, so compile the blocks for any length.
+            for t in (out, block_mask, packed.pos):
+                torch._dynamo.maybe_mark_dynamic(t, 1)
+        else:
+            if self.use_flex_attention and mask.is_cuda:
+                block_shared_data[FLEX_BLOCK_MASK] = build_flex_attention_block_mask(mask, compile_inner=True)
+                block_shared_data[BOARD_KEYMASK] = (mask.reshape(mask.shape[0], -1) > 0.5).to(torch.int8)
+            block_mask = mask.view(batch_size, orig_H * orig_W, 1) if self.transformer_seq_layout else mask
+        residual = None
+        for block in self.blocks:
+            if packed_index is not None and residual is not None:
+                torch._dynamo.maybe_mark_dynamic(residual, 1)
+            out, residual = self._per_block_trunk_unit(
+                block, out, residual, block_mask, mask_sum_hw, mask_sum, block_shared_data,
+            )
+        if packed_index is not None:
+            out = out + residual
+            residual = None
+            out = out.new_zeros((batch_size * orig_H * orig_W, out.shape[2])).index_copy(0, packed_index, out[0])
+            out = out.view(batch_size, orig_H * orig_W, -1)
+        ub_list = block_shared_data[ATTN_LOGIT_UB]["ubs"] if self.attn_logit_penalty_cap is not None else None
+        return self._per_block_finish(out, residual, input_global, mask, mask_sum_hw, mask_sum, orig_H, orig_W, ub_list)
+
+    def _per_block_embed(self, input_spatial, input_global):
+        mask = input_spatial[:, 0:1, :, :].contiguous()
+        mask_sum_hw = torch.sum(mask, dim=(2, 3), keepdim=True)
+        mask_sum = torch.sum(mask)
+        x_spatial = self.conv_spatial(input_spatial)
+        x_global = self.linear_global(input_global).unsqueeze(-1).unsqueeze(-1)
+        out = x_spatial + x_global
+        if self.transformer_seq_layout:
+            seq_B, seq_C, seq_H, seq_W = out.shape
+            assert seq_H == self.pos_len and seq_W == self.pos_len
+            out = out.view(seq_B, seq_C, seq_H * seq_W).transpose(1, 2).contiguous()
+        return out, mask, mask_sum_hw, mask_sum
+
+    def _per_block_trunk_unit(self, block, out, residual_in, mask, mask_sum_hw, mask_sum, block_shared_data):
+        if residual_in is not None:
+            out = out + residual_in
+        residual = block(out, mask=mask, mask_sum_hw=mask_sum_hw, mask_sum=mask_sum, extra_outputs=None, block_shared_data=block_shared_data)
+        return out, residual
+
+    def _per_block_finish(self, out, residual, input_global, mask, mask_sum_hw, mask_sum, orig_H, orig_W, ub_list):
+        if residual is not None:
+            out = out + residual
+        if self.transformer_seq_layout:
+            out = out.transpose(1, 2).reshape(out.shape[0], self.c_trunk, orig_H, orig_W)
+
+        if self.attn_logit_penalty_cap is not None:
+            assert len(ub_list) > 0, "attn_logit_penalty_cap set but model has no attention layers"
+            ubs = torch.stack(ub_list)  # (num_attn_layers, B', H)
+            excess = torch.nn.functional.relu(ubs - self.attn_logit_penalty_cap)
+            self.attn_logit_penalty_per_sample = excess.mean(dim=2).sum(dim=0)  # (B',)
+            self.attn_logit_ub_batch_max = ubs.detach().amax()
+
+        out = self.norm_trunkfinal(out, mask=mask, mask_sum_hw=mask_sum_hw, mask_sum=mask_sum)
+        out = self.act_trunkfinal(out)
+
+        with autocast("cuda", enabled=False):
+            out = out.float()
+            mask_fp32 = mask.float()
+            mask_sum_hw_fp32 = mask_sum_hw.float()
+            mask_sum_fp32 = mask_sum.float()
+            input_global_fp32 = input_global.float()
+            out_policy = self.policy_head(
+                out, mask=mask_fp32, mask_sum_hw=mask_sum_hw_fp32, mask_sum=mask_sum_fp32, extra_outputs=None,
+            )
+            (
+                out_value,
+                out_miscvalue,
+                out_moremiscvalue,
+                out_ownership,
+                out_scoring,
+                out_futurepos,
+                out_seki,
+                out_scorebelief_logprobs,
+            ) = self.value_head(
+                out, mask=mask_fp32, mask_sum_hw=mask_sum_hw_fp32, mask_sum=mask_sum_fp32,
+                input_global=input_global_fp32, extra_outputs=None,
+            )
+        return ((
+            out_policy,
+            out_value,
+            out_miscvalue,
+            out_moremiscvalue,
+            out_ownership,
+            out_scoring,
+            out_futurepos,
+            out_seki,
+            out_scorebelief_logprobs,
+        ),)
 
     def float32ify_output(self, outputs_byheads):
         return tuple(self.float32ify_single_heads_output(outputs) for outputs in outputs_byheads)

@@ -81,15 +81,22 @@ OPTION(std::string, llvmspirv_bin, DEFAULT_LLVMSPIRV_BINARY_PATH)
 // Specify the vendor string to report for the device.
 PROPERTY(std::string, vendor, "Unknown vendor")
 
+// Override the reported device name.
+OPTION(std::string, device_name, "")
+
 // Specify the default number of compute units to expose through
 // `CL_DEVICE_MAX_COMPUTE_UNITS` if nothing is set in the device properties.
-PROPERTY(uint32_t, max_compute_units, 1u)
+PROPERTY(uint32_t, max_compute_units, 0u)
 
 // Specify the size of the global memory cache in bytes.
 PROPERTY(uint32_t, global_mem_cache_size, 0u)
 
 // Indicate whether the BGRA format is not supported for a 1D image buffer.
 PROPERTY(bool, bgra_format_not_supported_for_image1d_buffer, false)
+
+// Indicate whether subgroup independent forward progress is supported by the
+// device.
+PROPERTY(bool, subgroup_independent_forward_progress, false)
 
 // Specify a set of image formats that should be explicitly disabled.
 PROPERTY(image_format_set, disabled_image_formats, image_format_set())
@@ -110,6 +117,15 @@ OPTION(std::set<std::string>, device_extensions, std::set<std::string>())
 // Specify extensions to be removed from the list of exposed extensions. Expects
 // a comma separated list of extensions.
 OPTION(std::set<std::string>, device_extensions_masked, std::set<std::string>())
+
+// Specify floating point types for which CL_FP_DENORM support should be
+// forcibly reported. Expects a comma separated list among "16", "32", "64".
+OPTION(std::set<std::string>, denorm_support, std::set<std::string>())
+
+// Specify floating point types for which CL_FP_DENORM support should be
+// masked (prevented from being reported). Expects a comma separated list among
+// "16", "32", "64".
+OPTION(std::set<std::string>, denorm_support_masked, std::set<std::string>())
 
 // Specify whether using samplers with `CL_FILTER_LINEAR` is supported.
 OPTION(bool, supports_filter_linear, true)
@@ -276,6 +292,9 @@ OPTION(bool, force_descriptor_set_allocation_failure, false)
 
 // Force capability checks to report errors for testing purposes.
 OPTION(bool, force_check_capabilities_error, false)
+
+// Force cvk_command_buffer::begin to report an error for testing purposes.
+OPTION(bool, force_cvk_command_buffer_begin_error, false)
 
 // Force cvk_command_buffer::end to report an error for testing purposes.
 OPTION(bool, force_cvk_command_buffer_end_error, false)

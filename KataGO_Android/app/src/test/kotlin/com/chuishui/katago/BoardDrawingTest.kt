@@ -24,11 +24,11 @@ class BoardDrawingTest {
     }
 
     @Test
-    fun stripsTipsFromText() {
+    fun stripTipsRemovesMarkersAndKeepsBoldCoordinates() {
         val clean = GoAiPromptBuilder.stripTips("推荐 [tip]D4[/tip] 与 [tip]Q16[/tip]。")
-        assertTrue("D4" !in clean)
-        assertTrue("Q16" !in clean)
-        assertTrue(clean.contains("推荐"))
+        assertEquals("推荐 **D4** 与 **Q16**。", clean)
+        assertTrue("[tip]" !in clean)
+        assertTrue("[/tip]" !in clean)
     }
 
     @Test

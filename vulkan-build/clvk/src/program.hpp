@@ -20,7 +20,9 @@
 #include <cstdint>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <vulkan/vulkan.h>
@@ -112,7 +114,9 @@ struct kernel_argument {
                (kind == kernel_argument_kind::sampled_image) ||
                (kind == kernel_argument_kind::storage_image) ||
                (kind == kernel_argument_kind::storage_texel_buffer) ||
-               (kind == kernel_argument_kind::uniform_texel_buffer);
+               (kind == kernel_argument_kind::uniform_texel_buffer) ||
+               (kind == kernel_argument_kind::pointer_pushconstant) ||
+               (kind == kernel_argument_kind::pointer_ubo);
     }
 
     bool is_unused() const { return kind == kernel_argument_kind::unused; }
@@ -427,6 +431,189 @@ enum class build_operation
     link
 };
 
+/**
+ * Preserved OpenCL build options that need to be tracked across compilation
+ * units and saved in the program binary header.
+ *
+ * - "all" options (e.g. -cl-fast-relaxed-math) are retained only if present in
+ *   ALL merged options.
+ * - "one" options (e.g. -g, -cl-kernel-arg-info) are retained if present in AT
+ *   LEAST ONE of the merged options.
+ * - The OpenCL C version (-cl-std) is resolved to the maximum version among all
+ *   merged options.
+ */
+struct cvk_preserved_options {
+    std::set<std::string> options_all;
+    std::set<std::string> options_one;
+    unsigned source_language{0};
+
+    static constexpr std::array<const char*, 8> source_languages = {
+        "Unknown", "CL1.0", "CL1.1", "CL1.2",
+        "CL2.0",   "CL3.0", "CLC++", "CLC++2021",
+    };
+
+    static cvk_preserved_options from_string(const std::string& options) {
+        cvk_preserved_options result;
+        auto options_set = split_by_whitespace(options);
+        result.options_all = parse_preserved_options_all(options_set);
+        result.options_one = parse_preserved_options_one(options_set);
+        result.source_language = parse_source_language(options);
+        return result;
+    }
+
+    static cvk_preserved_options
+    merge(const std::vector<cvk_preserved_options>& input_options) {
+        cvk_preserved_options result;
+        if (input_options.empty()) {
+            return result;
+        }
+
+        result.options_all = input_options[0].options_all;
+        result.options_one = input_options[0].options_one;
+        result.source_language = input_options[0].source_language;
+
+        for (size_t i = 1; i < input_options.size(); ++i) {
+            const auto& input = input_options[i];
+            std::unordered_set<std::string> to_remove;
+            for (const auto& option : result.options_all) {
+                if (input.options_all.count(option) == 0) {
+                    to_remove.insert(option);
+                }
+            }
+            for (const auto& option : to_remove) {
+                result.options_all.erase(option);
+            }
+            for (const auto& option : input.options_one) {
+                result.options_one.insert(option);
+            }
+            result.source_language =
+                std::max(result.source_language, input.source_language);
+        }
+
+        return result;
+    }
+
+    std::string str() const {
+        std::string build_options;
+        for (const auto& option : options_all) {
+            build_options += " ";
+            build_options += option;
+        }
+        for (const auto& option : options_one) {
+            build_options += " ";
+            build_options += option;
+        }
+        if (source_language > 0) {
+            build_options += " -cl-std=";
+            build_options += source_languages[source_language];
+        }
+        return build_options;
+    }
+
+    size_t size() const { return str().size(); }
+
+    bool supports_non_uniform_workgroup() const {
+        return source_language >= parse_source_language("-cl-std=CL2.0");
+    }
+
+private:
+    static unsigned parse_source_language(const std::string& options) {
+        std::string cl_std = "-cl-std=";
+        auto pos = options.find(cl_std);
+        if (pos == std::string::npos) {
+            return 0;
+        }
+        std::string substr = options.substr(pos);
+        for (unsigned source_language = 1;
+             source_language < source_languages.size(); source_language++) {
+            std::string match = cl_std + source_languages[source_language];
+            if (strncmp(substr.data(), match.data(), match.size()) == 0) {
+                return source_language;
+            }
+        }
+        return 0;
+    }
+
+    static std::set<std::string> split_by_whitespace(std::string_view str) {
+        std::set<std::string> result;
+        std::size_t start = 0;
+        while (start < str.size()) {
+            while (start < str.size() &&
+                   std::isspace(static_cast<unsigned char>(str[start]))) {
+                ++start;
+            }
+            if (start >= str.size()) {
+                break;
+            }
+            std::size_t end = start;
+            while (end < str.size() &&
+                   !std::isspace(static_cast<unsigned char>(str[end]))) {
+                ++end;
+            }
+            result.emplace(str.substr(start, end - start));
+            start = end;
+        }
+        return result;
+    }
+
+#define PARSE(option)                                                          \
+    do {                                                                       \
+        if (options.count(option) > 0) {                                       \
+            set.insert(option);                                                \
+        }                                                                      \
+    } while (0)
+    static std::set<std::string>
+    parse_preserved_options_all(const std::set<std::string>& options) {
+        std::set<std::string> set;
+        PARSE("-cl-single-precision-constant");
+        PARSE("-cl-denorms-are-zero");
+        PARSE("-cl-mad-enable");
+        PARSE("-cl-no-signed-zeros");
+        PARSE("-cl-unsafe-math-optimizations");
+        PARSE("-cl-finite-math-only");
+        PARSE("-cl-fast-relaxed-math");
+        return set;
+    }
+    static std::set<std::string>
+    parse_preserved_options_one(const std::set<std::string>& options) {
+        std::set<std::string> set;
+        PARSE("-cl-fp32-correctly-rounded-divide-sqrt");
+        PARSE("-cl-opt-disable");
+        PARSE("-cl-kernel-arg-info");
+        PARSE("-g");
+        return set;
+    }
+#undef PARSE
+};
+
+/**
+ * Manages OpenCL build options for a program.
+ */
+class cvk_build_options {
+public:
+    cvk_build_options(const std::string& options = "")
+        : m_build_options(options),
+          m_preserved_options(cvk_preserved_options::from_string(options)) {}
+
+    cvk_build_options(const std::string& link_options,
+                      const cvk_preserved_options& preserved_options)
+        : m_build_options(link_options + preserved_options.str()),
+          m_preserved_options(preserved_options) {}
+
+    const std::string& str() const { return m_build_options; }
+    std::string::size_type find(const char* s) const { return str().find(s); }
+    std::string::size_type size() const { return str().size(); }
+
+    std::string preserved_options() const { return m_preserved_options.str(); }
+    const cvk_preserved_options& preserved() const {
+        return m_preserved_options;
+    }
+
+private:
+    std::string m_build_options;
+    cvk_preserved_options m_preserved_options;
+};
+
 using cvk_program_callback = void(CL_CALLBACK*)(cl_program, void*);
 
 using cvk_spec_constant_map = std::map<uint32_t, uint32_t>;
@@ -467,7 +654,8 @@ public:
     CHECK_RETURN cl_int init();
 
     CHECK_RETURN VkPipeline
-    create_pipeline(const cvk_spec_constant_map& spec_constants);
+    create_pipeline(const cvk_spec_constant_map& spec_constants,
+                    const std::optional<uint32_t>& subgroup_size);
 
     CHECK_RETURN bool allocate_descriptor_sets(VkDescriptorSet* ds);
 
@@ -524,7 +712,11 @@ public:
 
     cvk_program* program() const { return m_program; }
 
-    bool uses_printf() const;
+    bool uses_printf() const { return m_uses_printf; }
+
+    const printf_descriptor_map_t& printf_descriptors() const {
+        return m_printf_descriptors;
+    }
 
 private:
     const uint32_t MAX_INSTANCES = config.max_entry_points_instances;
@@ -537,6 +729,8 @@ private:
     uint32_t m_pod_buffer_size;
     bool m_has_pod_arguments;
     bool m_has_pod_buffer_arguments;
+    bool m_uses_printf;
+    printf_descriptor_map_t m_printf_descriptors;
     std::vector<kernel_argument> m_args;
     const kernel_sampler_metadata_map* m_sampler_metadata;
     const kernel_image_metadata_map* m_image_metadata;
@@ -598,6 +792,7 @@ private:
     std::vector<cvk_descriptor_set_array> m_descriptor_sets_array;
 };
 
+struct cvk_kernel;
 struct cvk_program;
 using cvk_program_holder = refcounted_holder<cvk_program>;
 
@@ -605,9 +800,10 @@ struct cvk_program : public _cl_program, api_object<object_magic::program> {
 
     cvk_program(cvk_context* ctx)
         : api_object(ctx), m_num_devices(1U),
-          m_binary_type(CL_PROGRAM_BINARY_TYPE_NONE),
-          m_shader_module(VK_NULL_HANDLE),
-          m_binary(m_context->device()->vulkan_spirv_env()) {
+          m_binary_type(CL_PROGRAM_BINARY_TYPE_NONE), m_build_options(""),
+          m_binary(std::make_unique<spir_binary>(
+              m_context->device()->vulkan_spirv_env())),
+          m_uses_subgroups(false) {
         m_dev_status[m_context->device()] = CL_BUILD_NONE;
     }
 
@@ -625,6 +821,16 @@ struct cvk_program : public _cl_program, api_object<object_magic::program> {
         for (auto& s : m_literal_samplers) {
             s->release();
         }
+    }
+
+    void register_kernel(cvk_kernel* kernel) {
+        std::lock_guard<std::mutex> lock(m_lock);
+        m_kernels.insert(kernel);
+    }
+
+    void unregister_kernel(cvk_kernel* kernel) {
+        std::lock_guard<std::mutex> lock(m_lock);
+        m_kernels.erase(kernel);
     }
 
     void append_source(const char* src, size_t len) {
@@ -672,7 +878,7 @@ struct cvk_program : public _cl_program, api_object<object_magic::program> {
         return CL_SUCCESS;
     }
 
-    const std::string& build_options() const { return m_build_options; }
+    std::string build_options() const { return m_build_options.str(); }
 
     cl_build_status build_status(const cvk_device* device) const {
         return m_dev_status.at(device);
@@ -713,17 +919,20 @@ struct cvk_program : public _cl_program, api_object<object_magic::program> {
         release();
     }
 
-    unsigned num_kernels() const { return m_binary.num_kernels(); }
-    bool loaded_from_binary() const { return m_binary.loaded_from_binary(); }
-    bool uses_printf() { return !m_binary.printf_descriptors().empty(); }
+    unsigned num_kernels() const { return m_binary->num_kernels(); }
+    bool loaded_from_spirv_binary() const {
+        return m_binary->loaded_from_binary();
+    }
+    bool loaded_from_binary() const { return m_source.empty() && m_il.empty(); }
+    bool uses_printf() { return !m_binary->printf_descriptors().empty(); }
     const std::unordered_map<uint32_t, printf_descriptor>&
     printf_descriptors() {
-        return m_binary.get_printf_descriptors();
+        return m_binary->get_printf_descriptors();
     }
 
     const std::vector<kernel_argument>* args_for_kernel(std::string& name) {
-        auto const& args = m_binary.kernels_arguments().find(name);
-        if (args != m_binary.kernels_arguments().end()) {
+        auto const& args = m_binary->kernels_arguments().find(name);
+        if (args != m_binary->kernels_arguments().end()) {
             return &args->second;
         } else {
             return nullptr;
@@ -731,8 +940,8 @@ struct cvk_program : public _cl_program, api_object<object_magic::program> {
     }
 
     const kernel_sampler_metadata_map* sampler_metadata(std::string& name) {
-        auto const& md = m_binary.sampler_metadata().find(name);
-        if (md != m_binary.sampler_metadata().end()) {
+        auto const& md = m_binary->sampler_metadata().find(name);
+        if (md != m_binary->sampler_metadata().end()) {
             return &md->second;
         } else {
             return nullptr;
@@ -740,8 +949,8 @@ struct cvk_program : public _cl_program, api_object<object_magic::program> {
     }
 
     const kernel_image_metadata_map* image_metadata(std::string& name) {
-        auto const& md = m_binary.image_metadata().find(name);
-        if (md != m_binary.image_metadata().end()) {
+        auto const& md = m_binary->image_metadata().find(name);
+        if (md != m_binary->image_metadata().end()) {
             return &md->second;
         } else {
             return nullptr;
@@ -752,9 +961,8 @@ private:
     bool read_llvm_bitcode(const unsigned char* src, size_t size);
 
     void write_binary_header(unsigned char* dst) const;
-    CHECK_RETURN cl_program_binary_type
-
-    read_binary_header(const unsigned char* src, size_t size);
+    CHECK_RETURN cl_program_binary_type read_binary_header(
+        const unsigned char* src, size_t size, uint32_t& options_size);
 
 public:
     CHECK_RETURN bool read(const unsigned char* src, size_t size);
@@ -765,14 +973,14 @@ public:
 
     std::vector<const char*> kernel_names() const {
         std::vector<const char*> ret;
-        for (auto& kname_args : m_binary.kernels_arguments()) {
+        for (auto& kname_args : m_binary->kernels_arguments()) {
             ret.push_back(kname_args.first.c_str());
         }
         return ret;
     }
 
     const std::vector<sampler_desc>& literal_sampler_descs() {
-        return m_binary.literal_samplers();
+        return m_binary->literal_samplers();
     }
 
     const std::vector<cvk_sampler_holder>& literal_samplers() {
@@ -784,20 +992,20 @@ public:
     }
 
     CHECK_RETURN const pushconstant_desc* push_constant(pushconstant pc) const {
-        return m_binary.push_constant(pc);
+        return m_binary->push_constant(pc);
     }
 
     CHECK_RETURN const std::unordered_map<spec_constant, uint32_t>&
     spec_constants() const {
-        return m_binary.spec_constants();
+        return m_binary->spec_constants();
     }
 
     const std::array<uint32_t, 3>&
     required_work_group_size(const std::string& kernel) const {
-        return m_binary.required_work_group_size(kernel);
+        return m_binary->required_work_group_size(kernel);
     }
 
-    uint32_t required_sub_group_size(std::string& kernel) const {
+    uint32_t required_sub_group_size(const std::string& kernel) const {
         auto forced_subgroup_size_or_zero = []() {
             if (config.force_subgroup_size.set) {
                 return config.force_subgroup_size();
@@ -834,6 +1042,8 @@ public:
         return kernel_subgroup_size;
     }
 
+    bool uses_subgroups() const { return m_uses_subgroups; }
+
     const VkPipelineCache& pipeline_cache() const { return m_pipeline_cache; }
 
     CHECK_RETURN std::shared_ptr<cvk_entry_point>
@@ -841,8 +1051,8 @@ public:
 
     bool create_module_constant_data_buffer() {
         cl_int err;
-        if (m_binary.constant_data_buffer() != nullptr) {
-            auto& init_data = m_binary.constant_data_buffer()->data;
+        if (m_binary->constant_data_buffer() != nullptr) {
+            auto& init_data = m_binary->constant_data_buffer()->data;
             void* init_data_ptr =
                 reinterpret_cast<void*>(const_cast<char*>(init_data.data()));
             m_module_constant_data_buffer =
@@ -860,11 +1070,11 @@ public:
     }
 
     const constant_data_buffer_info* module_constant_data_buffer_info() const {
-        return m_binary.constant_data_buffer();
+        return m_binary->constant_data_buffer();
     }
 
     const printf_buffer_desc_info& printf_buffer_info() const {
-        return m_binary.printf_buffer_info();
+        return m_binary->printf_buffer_info();
     }
 
     bool options_allow_split_region(const std::string& options) const {
@@ -872,27 +1082,34 @@ public:
             options.find("-cl-uniform-work-group-size") != std::string::npos) {
             return false;
         }
-        return true;
+        if (!m_il.empty()) {
+            return true;
+        }
+        if (options.find("-cl-arm-non-uniform-work-group-size") !=
+            std::string::npos) {
+            return true;
+        }
+        auto preserved = cvk_preserved_options::from_string(options);
+        return preserved.supports_non_uniform_workgroup();
     }
 
-    bool can_split_region() {
-        int status = options_allow_split_region(m_build_options);
-        status &= options_allow_split_region(config.clspv_options);
-        return status;
+    bool can_split_region() const {
+        return options_allow_split_region(m_build_options.str() + " " +
+                                          config.clspv_options());
     }
 
     CHECK_RETURN cl_int parse_user_spec_constants();
 
     const std::string& kernel_attributes(const std::string& kernel_name) const {
-        return m_binary.kernels_attributes().at(kernel_name);
+        return m_binary->kernels_attributes().at(kernel_name);
     }
 
     uint32_t kernel_flags(const std::string& kernel) const {
-        return m_binary.kernels_flags().at(kernel);
+        return m_binary->kernels_flags().at(kernel);
     }
 
     uint32_t workgroup_variables_size() const {
-        return m_binary.get_workgroup_variables_size();
+        return m_binary->get_workgroup_variables_size();
     }
 
 private:
@@ -918,9 +1135,9 @@ private:
 
     void prepare_push_constant_range();
 
-    /// Check if all of the capabilities required by the SPIR-V module are
-    /// supported by `device`.
-    CHECK_RETURN bool check_capabilities(const cvk_device* device);
+    /// Parse all capabilities required by the SPIR-V module
+    CHECK_RETURN bool parse_spirv_capabilities(const cvk_device* device,
+                                               bool check_support);
 
     uint32_t m_num_devices;
     cl_uint m_num_input_programs;
@@ -935,20 +1152,22 @@ private:
     std::string m_source;
     std::vector<uint8_t> m_ir;
     std::vector<uint8_t> m_il;
-    VkShaderModule m_shader_module;
+    VkShaderModule m_shader_module{VK_NULL_HANDLE};
     std::unordered_map<const cvk_device*, std::atomic<cl_build_status>>
         m_dev_status;
-    std::string m_build_options;
-    spir_binary m_binary;
+    cvk_build_options m_build_options;
+    std::unique_ptr<spir_binary> m_binary;
     std::string m_build_log;
     std::vector<cvk_sampler_holder> m_literal_samplers;
     VkPushConstantRange m_push_constant_range;
     std::unordered_map<std::string, std::shared_ptr<cvk_entry_point>>
         m_entry_points;
     std::vector<uint32_t> m_stripped_binary;
-    VkPipelineCache m_pipeline_cache;
+    VkPipelineCache m_pipeline_cache{VK_NULL_HANDLE};
     std::unique_ptr<cvk_buffer> m_module_constant_data_buffer;
     std::unordered_map<uint32_t, user_spec_constant_data> m_user_spec_constants;
+    std::unordered_set<cvk_kernel*> m_kernels;
+    bool m_uses_subgroups;
 };
 
 static inline cvk_program* icd_downcast(cl_program program) {

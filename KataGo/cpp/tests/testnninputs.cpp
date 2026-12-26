@@ -200,7 +200,7 @@ void Tests::runNNInputsV3V4Tests() {
       BoardHistory hist;
       Rules initialRules = Rules::getTrompTaylorish();
       initialRules = sgf->getRulesOrFailAllowUnspecified(initialRules);
-      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist, false);
+      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist,BoardHistoryModes(false,false),false);
       vector<Move>& moves = sgf->moves;
 
       for(size_t i = 0; i<moves.size(); i++) {
@@ -259,7 +259,7 @@ void Tests::runNNInputsV3V4Tests() {
       BoardHistory hist;
       Rules initialRules = Rules::getTrompTaylorish();
       initialRules = sgf->getRulesOrFailAllowUnspecified(initialRules);
-      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist, false);
+      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist,BoardHistoryModes(false,false),false);
       vector<Move>& moves = sgf->moves;
 
       for(size_t i = 0; i<moves.size(); i++) {
@@ -319,7 +319,7 @@ void Tests::runNNInputsV3V4Tests() {
       BoardHistory hist;
       Rules initialRules = Rules::getTrompTaylorish();
       initialRules = sgf->getRulesOrFailAllowUnspecified(initialRules);
-      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist, false);
+      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist,BoardHistoryModes(false,false),false);
       vector<Move>& moves = sgf->moves;
 
       for(size_t i = 0; i<moves.size(); i++) {
@@ -378,7 +378,7 @@ void Tests::runNNInputsV3V4Tests() {
       BoardHistory hist;
       Rules initialRules = Rules::getTrompTaylorish();
       initialRules = sgf->getRulesOrFailAllowUnspecified(initialRules);
-      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist, false);
+      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist,BoardHistoryModes(false,false),false);
       vector<Move>& moves = sgf->moves;
 
       for(size_t i = 0; i<moves.size(); i++) {
@@ -443,7 +443,7 @@ xxx..xx
       Player nextPla = P_BLACK;
       Rules initialRules = Rules::getTrompTaylorish();
       initialRules.komi = 2;
-      BoardHistory hist(board,nextPla,initialRules,0,false);
+      BoardHistory hist(board,nextPla,initialRules,0,BoardHistoryModes(false,false));
 
       int nnXLen = 7;
       int nnYLen = 7;
@@ -595,7 +595,7 @@ xxx..xx
           for(int c = 0; c<numFeaturesGlobal; c++) {
             for(int j = 0; j<24; j++) {
               testAssert(i + j < rules.size());
-              BoardHistory hist(board,nextPla,rules[i+j],0,false);
+              BoardHistory hist(board,nextPla,rules[i+j],0,BoardHistoryModes(false,false));
               bool inputsUseNHWC = true;
               Hash128 hash;
               MiscNNInputParams nnInputParams;
@@ -637,7 +637,7 @@ xxx..xx
       BoardHistory hist;
       Rules initialRules = Rules(Rules::KO_SIMPLE, Rules::SCORING_TERRITORY, Rules::TAX_SEKI, false, false, Rules::WHB_ZERO, false, 0.0f);
       initialRules = sgf->getRulesOrFailAllowUnspecified(initialRules);
-      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist, false);
+      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist,BoardHistoryModes(false,false),false);
 
       int nnXLen = 6;
       int nnYLen = 6;
@@ -714,7 +714,7 @@ xxx..xx
       BoardHistory hist;
       Rules initialRules;
       initialRules = sgf->getRulesOrFailAllowUnspecified(initialRules);
-      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist, false);
+      sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist,BoardHistoryModes(false,false),false);
       vector<Move>& moves = sgf->moves;
 
       int nnXLen = 13;
@@ -789,7 +789,7 @@ o.xoo.x
           rules.komi = 6.5f;
           rules.multiStoneSuicideLegal = false;
           rules.taxRule = taxRules[whichRules];
-          BoardHistory hist(board,P_WHITE,rules,0,false);
+          BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
           auto run = [&](bool inputsUseNHWC) {
             Player nextPla = hist.moveHistory.size() > 0 ? getOpp(hist.moveHistory[hist.moveHistory.size()-1].pla) : hist.initialPla;
@@ -826,7 +826,7 @@ o.xoo.x
             string actualNCHW = run(false);
             expect(name,actualNHWC,actualNCHW);
             cout << "Rules: " << hist.rules << endl;
-            cout << "Komi and Bonus: " << hist.rules.komi << " " << hist.whiteBonusScore << endl;
+            cout << "Komi and Bonus: " << hist.rules.komi << " " << hist.scoringState.whiteBonusScore << endl;
             cout << "Encore phase: " << hist.encorePhase << endl;
             for(int i = 0; i<hist.moveHistory.size(); i++)
               cout << Location::toString(hist.moveHistory[i].loc,board) << " ";
@@ -890,7 +890,7 @@ o.xoo.x
       Board board = Board(9,1);
       Player nextPla = P_BLACK;
       Rules initialRules = Rules::getSimpleTerritory();
-      BoardHistory hist(board,nextPla,initialRules,0,false);
+      BoardHistory hist(board,nextPla,initialRules,0,BoardHistoryModes(false,false));
 
       auto run = [&](bool inputsUseNHWC) {
         Hash128 hash;
@@ -974,7 +974,7 @@ o.xoo.x
         Board board = Board(size,size);
         Player nextPla = P_BLACK;
         Rules initialRules = rules[i];
-        BoardHistory hist(board,nextPla,initialRules,0,false);
+        BoardHistory hist(board,nextPla,initialRules,0,BoardHistoryModes(false,false));
         cout << "----------------------------------------" << endl;
         cout << "Black makes 3 moves in a row" << endl;
         if(i >= 3) {
@@ -1188,7 +1188,7 @@ ooxooxo
       cout << "---------------------------------------------------" << endl;
       cout << rules.toString() << endl;
       Board board(origBoard);
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       testScoring(board,hist,false);
       hist.makeBoardMoveAssumeLegal(board,Location::ofString("C7",board),P_WHITE,NULL);
@@ -1206,7 +1206,7 @@ ooxooxo
       cout << "---------------------------------------------------" << endl;
       cout << rules.toString() << endl;
       Board board(origBoard);
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       testScoring(board,hist,false);
       hist.makeBoardMoveAssumeLegal(board,Location::ofString("C7",board),P_WHITE,NULL);
@@ -1225,7 +1225,7 @@ ooxooxo
       cout << "---------------------------------------------------" << endl;
       cout << rules.toString() << endl;
       Board board(origBoard);
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       testScoring(board,hist,false);
       hist.makeBoardMoveAssumeLegal(board,Location::ofString("C7",board),P_WHITE,NULL);
@@ -1243,7 +1243,7 @@ ooxooxo
       cout << "---------------------------------------------------" << endl;
       cout << rules.toString() << endl;
       Board board(origBoard);
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       testScoring(board,hist,false);
       hist.makeBoardMoveAssumeLegal(board,Location::ofString("C7",board),P_WHITE,NULL);
@@ -1262,7 +1262,7 @@ ooxooxo
       cout << "---------------------------------------------------" << endl;
       cout << rules.toString() << endl;
       Board board(origBoard);
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       testScoring(board,hist,false);
       hist.makeBoardMoveAssumeLegal(board,Location::ofString("C7",board),P_WHITE,NULL);
@@ -1296,7 +1296,7 @@ ooxooxo
       cout << "---------------------------------------------------" << endl;
       cout << rules.toString() << endl;
       Board board(origBoard);
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       testScoring(board,hist,false);
       hist.makeBoardMoveAssumeLegal(board,Location::ofString("C7",board),P_WHITE,NULL);
@@ -1332,7 +1332,7 @@ ooxooxo
       cout << "---------------------------------------------------" << endl;
       cout << rules.toString() << endl;
       Board board(origBoard);
-      BoardHistory hist(board,P_WHITE,rules,0,false);
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,false));
 
       testScoring(board,hist,false);
       hist.makeBoardMoveAssumeLegal(board,Location::ofString("C7",board),P_WHITE,NULL);
@@ -1412,7 +1412,7 @@ ooxooxo
             Player nextPla;
             BoardHistory hist;
             Rules rules = sgf->getRulesOrFailAllowUnspecified(rulesToUse);
-            sgf->setupInitialBoardAndHist(rules, board, nextPla, hist, false);
+            sgf->setupInitialBoardAndHist(rules, board, nextPla, hist,BoardHistoryModes(false,false),false);
 
             int nnXLen = 9;
             int nnYLen = 9;
@@ -1481,5 +1481,252 @@ ooxooxo
       }
     }
   }
+
+  //V7 move history is cut at any move that violated the rules (e.g. a ko recapture accepted by tolerant play)
+  {
+    Board board = Board::parseBoard(9,9,R"%%(
+.xo......
+xo.o.....
+.xo......
+.........
+.........
+.........
+.........
+.........
+.........
+)%%");
+    Rules rules = Rules::parseRules("chinese");
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
+    const int nnXLen = 9;
+    const int nnYLen = 9;
+    const bool inputsUseNHWC = false;
+    float* rowBin = new float[NNInputs::NUM_FEATURES_SPATIAL_V7 * nnXLen * nnYLen];
+    float* rowGlobal = new float[NNInputs::NUM_FEATURES_GLOBAL_V7];
+    MiscNNInputParams nnInputParams;
+    nnInputParams.drawEquivalentWinsForWhite = 0.5;
+
+    auto historyChannelSum = [&](int channel) {
+      float sum = 0.0f;
+      for(int i = 0; i<nnXLen*nnYLen; i++)
+        sum += rowBin[channel * nnXLen * nnYLen + i];
+      return sum;
+    };
+    auto historyAt = [&](int channel, int x, int y) {
+      return rowBin[channel * nnXLen * nnYLen + y * nnXLen + x];
+    };
+
+    testAssert(hist.makeBoardMoveTolerant(board,Location::getLoc(6,6,9),P_BLACK));
+    testAssert(hist.makeBoardMoveTolerant(board,Location::getLoc(6,7,9),P_WHITE));
+    //Black captures the ko
+    testAssert(hist.isLegal(board,Location::getLoc(2,1,9),P_BLACK));
+    testAssert(hist.makeBoardMoveTolerant(board,Location::getLoc(2,1,9),P_BLACK));
+    //White immediately recaptures, which is illegal but accepted by tolerant play
+    testAssert(!hist.isLegal(board,Location::getLoc(1,1,9),P_WHITE));
+    testAssert(hist.makeBoardMoveTolerant(board,Location::getLoc(1,1,9),P_WHITE));
+
+    NNInputs::fillRowV7(board,hist,P_BLACK,nnInputParams,nnXLen,nnYLen,inputsUseNHWC,rowBin,rowGlobal);
+    for(int c = 9; c<=13; c++)
+      testAssert(historyChannelSum(c) == 0.0f);
+
+    testAssert(hist.makeBoardMoveTolerant(board,Location::getLoc(6,5,9),P_BLACK));
+    testAssert(hist.makeBoardMoveTolerant(board,Location::getLoc(5,6,9),P_WHITE));
+    NNInputs::fillRowV7(board,hist,P_BLACK,nnInputParams,nnXLen,nnYLen,inputsUseNHWC,rowBin,rowGlobal);
+    testAssert(historyAt(9,5,6) == 1.0f && historyChannelSum(9) == 1.0f);
+    testAssert(historyAt(10,6,5) == 1.0f && historyChannelSum(10) == 1.0f);
+    for(int c = 11; c<=13; c++)
+      testAssert(historyChannelSum(c) == 0.0f);
+
+    delete[] rowBin;
+    delete[] rowGlobal;
+  }
+
+  //Passing hacks cap the pass policy in every position, so they must change the nn cache hash even when
+  //a pass would not end the phase.
+  {
+    Board board(9,9);
+    Rules rules = Rules::parseRules("chinese");
+    BoardHistory hist(board,P_BLACK,rules,0,BoardHistoryModes(false,false));
+    hist.makeBoardMoveAssumeLegal(board,Location::getLoc(2,2,9),P_BLACK,NULL);
+    testAssert(!hist.passWouldEndPhase(board,P_WHITE));
+    MiscNNInputParams paramsOff;
+    MiscNNInputParams paramsOn;
+    paramsOn.enablePassingHacks = true;
+    testAssert(NNInputs::getHash(board,hist,P_WHITE,paramsOff) != NNInputs::getHash(board,hist,P_WHITE,paramsOn));
+  }
 }
 
+//==================================================================================================================
+
+void Tests::runExcludeTerritoryAtariNNInputsTests() {
+  cout << "Running NN inputs excludeTerritoryAdjacentToAtari tests" << endl;
+  ostringstream out;
+  out << std::setprecision(5);
+
+  //Twin of the territory TAX_NONE case of "NN Inputs V6 Area Feature and Komi" above (same board,
+  //move sequence, and input versions), but with excludeTerritoryAdjacentToAtari on (rules version
+  //3). Under this mode, empty points adjacent to chains in atari (the seki ko mouth, and black's
+  //eye once black's top right group falls into atari) do not count as territory in features 18/19
+  //or in scoring, and the nn input hash differs from the mode-off hash. The other rules combos of
+  //that test are omitted here since the mode is a no-op under them.
+  {
+    const char* name = "NN Inputs Area Feature exclude territory adjacent to atari";
+    cout << "-----------------------------------------------------------------" <<  endl;
+    cout << name << endl;
+    cout << "-----------------------------------------------------------------" <<  endl;
+
+    for(int version = 6; version <= 7; version++) {
+    cout << "VERSION " << version << endl;
+    int nnXLen = 7;
+    int nnYLen = 7;
+    double drawEquivalentWinsForWhite = 0.5;
+    static_assert(NNModelVersion::latestInputsVersionImplemented == 7, "");
+    int numFeaturesBin = version == 6 ? NNInputs::NUM_FEATURES_SPATIAL_V6 : NNInputs::NUM_FEATURES_SPATIAL_V7;
+    int numFeaturesGlobal = version == 6 ? NNInputs::NUM_FEATURES_GLOBAL_V6 : NNInputs::NUM_FEATURES_GLOBAL_V7;
+    float* rowBin = new float[numFeaturesBin * nnXLen * nnYLen];
+    float* rowGlobal = new float[numFeaturesGlobal];
+
+    for(int goToEncore2 = 0; goToEncore2 <= 1; goToEncore2++) {
+      Board board = Board::parseBoard(7,7,R"%%(
+...oxx.
+oooox.x
+xxxxoxx
+o.xoooo
+.oxox.o
+oxxo.x.
+o.xoo.x
+)%%");
+      Rules rules;
+      rules.koRule = Rules::KO_POSITIONAL;
+      rules.scoringRule = Rules::SCORING_TERRITORY;
+      rules.komi = 6.5f;
+      rules.multiStoneSuicideLegal = false;
+      rules.taxRule = Rules::TAX_NONE;
+      BoardHistory hist(board,P_WHITE,rules,0,BoardHistoryModes(false,true));
+
+      auto run = [&](bool inputsUseNHWC) {
+        Player nextPla = hist.moveHistory.size() > 0 ? getOpp(hist.moveHistory[hist.moveHistory.size()-1].pla) : hist.initialPla;
+        MiscNNInputParams nnInputParams;
+        nnInputParams.drawEquivalentWinsForWhite = drawEquivalentWinsForWhite;
+        Hash128 hash = NNInputs::getHash(board,hist,nextPla,nnInputParams);
+        if(version == 6)
+          NNInputs::fillRowV6(board,hist,nextPla,nnInputParams,nnXLen,nnYLen,inputsUseNHWC,rowBin,rowGlobal);
+        else
+          NNInputs::fillRowV7(board,hist,nextPla,nnInputParams,nnXLen,nnYLen,inputsUseNHWC,rowBin,rowGlobal);
+        out << hash << endl;
+        printNNInputGlobal(out,version,rowGlobal,5);
+        int c = 18;
+        printNNInputHWAndBoard(out,version,board,hist,nnXLen,nnYLen,inputsUseNHWC,rowBin,c);
+        c = 19;
+        printNNInputHWAndBoard(out,version,board,hist,nnXLen,nnYLen,inputsUseNHWC,rowBin,c);
+        return getAndClear(out);
+      };
+      auto printScoring = [&]() {
+        Board b(board);
+        BoardHistory h(hist);
+        Color area[Board::MAX_ARR_SIZE];
+        float scoring[Board::MAX_ARR_SIZE];
+        h.endAndScoreGameNow(b,area);
+        NNInputs::fillScoring(b,area,false,scoring);
+        for(int y = 0; y<board.y_size; y++) {
+          for(int x = 0; x<board.x_size; x++) {
+            Loc loc = Location::getLoc(x,y,board.x_size);
+            cout << Global::strprintf("%4.0f",100*scoring[loc]) << " ";
+          }
+          cout << endl;
+        }
+        cout << endl;
+      };
+      auto runBoth = [&]() {
+        string actualNHWC = run(true);
+        string actualNCHW = run(false);
+        expect(name,actualNHWC,actualNCHW);
+        cout << "Rules: " << hist.rules << endl;
+        cout << "Komi and Bonus: " << hist.rules.komi << " " << hist.scoringState.whiteBonusScore << endl;
+        cout << "Encore phase: " << hist.encorePhase << endl;
+        for(int i = 0; i<hist.moveHistory.size(); i++)
+          cout << Location::toString(hist.moveHistory[i].loc,board) << " ";
+        cout << actualNHWC;
+        printScoring();
+      };
+
+      cout << "=========================================== " << endl;
+      cout << "goToEncore2 = " << goToEncore2 << endl;
+
+      runBoth();
+      if((bool)goToEncore2) {
+        hist.makeBoardMoveAssumeLegal(board, Board::PASS_LOC, P_WHITE, NULL);
+        hist.makeBoardMoveAssumeLegal(board, Board::PASS_LOC, P_BLACK, NULL);
+        runBoth();
+        hist.makeBoardMoveAssumeLegal(board, Board::PASS_LOC, P_WHITE, NULL);
+        hist.makeBoardMoveAssumeLegal(board, Board::PASS_LOC, P_BLACK, NULL);
+        runBoth();
+      }
+      hist.makeBoardMoveAssumeLegal(board, Location::getLoc(6,5,board.x_size), P_WHITE, NULL);
+      runBoth();
+      hist.makeBoardMoveAssumeLegal(board, Location::getLoc(5,6,board.x_size), P_BLACK, NULL);
+      runBoth();
+      hist.makeBoardMoveAssumeLegal(board, Location::getLoc(0,4,board.x_size), P_WHITE, NULL);
+      runBoth();
+      hist.makeBoardMoveAssumeLegal(board, Location::getLoc(6,0,board.x_size), P_BLACK, NULL);
+      runBoth();
+      hist.makeBoardMoveAssumeLegal(board, Location::getLoc(1,0,board.x_size), P_WHITE, NULL);
+      runBoth();
+      hist.makeBoardMoveAssumeLegal(board, Location::getLoc(4,5,board.x_size), P_BLACK, NULL);
+      runBoth();
+      hist.makeBoardMoveAssumeLegal(board, Location::getLoc(5,4,board.x_size), P_WHITE, NULL);
+      runBoth();
+      cout << endl;
+    }
+
+    delete[] rowBin;
+    delete[] rowGlobal;
+    }
+  }
+
+  //A dame-touching pass-alive white group with both phenomena at once: a dead black throw-in
+  //stone in atari (A5, with liberty A4) inside its territory, and a ko mouth (D7, the sole
+  //liberty of the isolated white ko stone E7). The exclusion applies only to chains of the
+  //territory owner's own color, so the throw-in does NOT stop the surrounding territory
+  //(including its liberty A4 and the throw-in stone itself) from counting for white, while the
+  //own-color ko stone in atari DOES stop the mouth D7 from counting - the only point where the
+  //two modes differ.
+  {
+    cout << "Score and area with dead chain in atari adjacent to territory, and a ko mouth =====================" << endl;
+    Board board = Board::parseBoard(7,7,R"%%(
+.oo.ox.
+oo.oxx.
+xoooox.
+.oooox.
+oooo.x.
+o.ooox.
+ooooox.
+)%%");
+    Rules rules;
+    rules.koRule = Rules::KO_SIMPLE;
+    rules.scoringRule = Rules::SCORING_TERRITORY;
+    rules.komi = 6.5f;
+    rules.multiStoneSuicideLegal = false;
+    rules.taxRule = Rules::TAX_NONE;
+
+    double scores[2];
+    for(int mode = 0; mode <= 1; mode++) {
+      cout << "excludeTerritoryAdjacentToAtari = " << mode << endl;
+      Board b(board);
+      BoardHistory h(b,P_BLACK,rules,2,BoardHistoryModes(false,mode == 1));
+      Color area[Board::MAX_ARR_SIZE];
+      h.endAndScoreGameNow(b,area);
+      scores[mode] = h.finalWhiteMinusBlackScore;
+      cout << "SCORE NOW " << h.finalWhiteMinusBlackScore << endl;
+      for(int y = 0; y<board.y_size; y++) {
+        for(int x = 0; x<board.x_size; x++) {
+          Loc loc = Location::getLoc(x,y,board.x_size);
+          cout << PlayerIO::colorToChar(area[loc]);
+        }
+        cout << endl;
+      }
+      cout << endl;
+    }
+    //Opposing-color chains in atari do not block territory; the ko mouth is the only difference.
+    testAssert(scores[0] == scores[1] + 1.0);
+  }
+}

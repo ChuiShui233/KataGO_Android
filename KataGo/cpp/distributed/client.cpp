@@ -13,6 +13,7 @@
 #include "../search/searchparams.h"
 #include "../program/playsettings.h"
 #include "../program/setup.h"
+#include "../program/play.h"
 #include "../dataio/sgf.h"
 #include "../external/nlohmann_json/json.hpp"
 #include "../main.h"
@@ -207,11 +208,15 @@ static httplib::Result oneShotDownload(
   const Url& proxyUrl,
   size_t startByte, //inclusive
   size_t endByte, //inclusive
-  std::function<bool(const char *data, size_t data_length)> f
+  httplib::ResponseHandler responseHandler,
+  httplib::ContentReceiver contentReceiver
 ) {
   httplib::Headers headers;
   if(startByte > 0) {
-    headers.insert(std::make_pair("Range", Global::uint64ToString(startByte) + "-" + Global::uint64ToString(endByte)));
+    //Per RFC 7233 the Range header requires an explicit byte-range unit. Servers that
+    //receive a Range header without one treat it as malformed and ignore it, replying
+    //with 200 and the full content, which corrupts resumed downloads.
+    headers.insert(std::make_pair("Range", "bytes=" + Global::uint64ToString(startByte) + "-" + Global::uint64ToString(endByte)));
   }
 
   if(!url.isSSL) {
@@ -224,7 +229,7 @@ static httplib::Result oneShotDownload(
     }
     //Avoid automatically decompressing .bin.gz files that get sent to us with "content-encoding: gzip"
     httpClient->set_decompress(false);
-    return httpClient->Get(url.path.c_str(),headers,f);
+    return httpClient->Get(url.path.c_str(),headers,responseHandler,contentReceiver);
   }
   else {
     std::unique_ptr<httplib::SSLClient> httpsClient = std::make_unique<httplib::SSLClient>(url.host, url.port);
@@ -238,7 +243,7 @@ static httplib::Result oneShotDownload(
     httpsClient->enable_server_certificate_verification(true);
     //Avoid automatically decompressing .bin.gz files that get sent to us with "content-encoding: gzip"
     httpsClient->set_decompress(false);
-    httplib::Result response = httpsClient->Get(url.path.c_str(),headers,f);
+    httplib::Result response = httpsClient->Get(url.path.c_str(),headers,responseHandler,contentReceiver);
     if(response == nullptr) {
       auto result = httpsClient->get_openssl_verify_result();
       if(result) {
@@ -258,6 +263,7 @@ Connection::Connection(
   const Url& pUrl,
   const string& mdmbu,
   const bool mup,
+  const string& runtimeBackendDetail,
   Logger* lg
 )
   :httpClient(),
@@ -271,6 +277,10 @@ Connection::Connection(
    proxyUrl(pUrl),
    modelDownloadMirrorBaseUrl(mdmbu),
    mirrorUseProxy(mup),
+   gitRevisionWithBackendForServer(
+     Version::getGitRevisionWithBackend() +
+     (runtimeBackendDetail.empty() ? "" : ("-" + runtimeBackendDetail))
+   ),
    clientInstanceId(),
    logger(lg),
    rand(),
@@ -512,7 +522,7 @@ static string parseString(const json& response, const char* field, size_t maxLen
   try {
     string x = response[field].get<string>();
     if(x.size() > maxLen)
-      throw StringError(string("Field ") + " had Invalid response, length too long: " + Global::uint64ToString(x.size()));
+      throw StringError(string("Field ") + field + " had invalid response, length too long: " + Global::uint64ToString(x.size()));
     return x;
   }
   catch(nlohmann::detail::exception& e) {
@@ -522,11 +532,25 @@ static string parseString(const json& response, const char* field, size_t maxLen
   throw StringError("BUG, should not reach here");
 }
 
+//Names from the server are used as file and directory names, so allow only characters that cannot change which
+//directory a path refers to.
+static string parseNameForPath(const json& response, const char* field, size_t maxLen) {
+  string x = parseString(response,field,maxLen);
+  bool valid = x.size() > 0 && x != "." && x != "..";
+  for(char c: x) {
+    if(!(Global::isAlpha(c) || Global::isDigit(c) || c == '_' || c == '-' || c == '.'))
+      valid = false;
+  }
+  if(!valid)
+    throw StringError(string("Field ") + field + " had invalid response, not a valid name: '" + x + "'");
+  return x;
+}
+
 static string parseStringElt(const json& responseElt, const char* field, size_t maxLen) {
   try {
     string x = responseElt.get<string>();
     if(x.size() > maxLen)
-      throw StringError(string("Field ") + " had Invalid response, length too long: " + Global::uint64ToString(x.size()));
+      throw StringError(string("Field ") + field + " had invalid response, length too long: " + Global::uint64ToString(x.size()));
     return x;
   }
   catch(nlohmann::detail::exception& e) {
@@ -545,7 +569,7 @@ static string parseStringOrNull(const json& response, const char* field, size_t 
       return string();
     string x = fieldJson.get<string>();
     if(x.size() > maxLen)
-      throw StringError(string("Field ") + " had Invalid response, length too long: " + Global::uint64ToString(x.size()));
+      throw StringError(string("Field ") + field + " had invalid response, length too long: " + Global::uint64ToString(x.size()));
     return x;
   }
   catch(nlohmann::detail::exception& e) {
@@ -561,12 +585,17 @@ static T parseInteger(const json& response, const char* field, T min, T max) {
   if(response.find(field) == response.end())
     throwFieldNotFound(response,field);
   try {
-    if(!response[field].is_number_integer())
+    static_assert(std::is_signed<T>::value && sizeof(T) <= sizeof(int64_t), "parseInteger supports signed types up to 64 bits");
+    const json& value = response[field];
+    if(!value.is_number_integer())
       throwInvalidValue(response,field);
-    T x = response[field].get<T>();
-    if(x < min || x > max)
+    //Check the range before converting to T, so that out-of-range values cannot wrap around into range.
+    if(value.is_number_unsigned() && value.get<uint64_t>() > (uint64_t)std::numeric_limits<int64_t>::max())
       throwInvalidValue(response,field);
-    return x;
+    int64_t x = value.get<int64_t>();
+    if(x < (int64_t)min || x > (int64_t)max)
+      throwInvalidValue(response,field);
+    return (T)x;
   }
   catch(nlohmann::detail::exception& e) {
     (void)e;
@@ -603,7 +632,7 @@ RunParameters Connection::getRunParameters() {
       gotRunParams = false;
       json run = parseJson(get("/api/runs/current_for_client/"));
       runParams = RunParameters();
-      runParams.runName = parseString(run,"name",MAX_RUN_NAME_LEN);
+      runParams.runName = parseNameForPath(run,"name",MAX_RUN_NAME_LEN);
       runParams.infoUrl = parseString(run,"url",MAX_URL_LEN);
       runParams.dataBoardLen = parseInteger<int>(run,"data_board_len",3,Board::MAX_LEN);
       runParams.inputsVersion = parseInteger<int>(run,"inputs_version",NNModelVersion::oldestInputsVersionImplemented,NNModelVersion::latestInputsVersionImplemented);
@@ -637,6 +666,7 @@ bool Connection::retryLoop(const char* errorLabel, int maxTries, std::function<b
   const double initialFailureInterval = 5.0;
 
   double failureInterval = initialFailureInterval;
+  bool anyFailure = false;
   for(int i = 0; i<maxTries; i++) {
     int loopFailMode = LOOP_RETRYABLE_FAIL;
     try {
@@ -645,10 +675,12 @@ bool Connection::retryLoop(const char* errorLabel, int maxTries, std::function<b
     catch(const StringError& e) {
       if(shouldStop())
         return false;
+      anyFailure = true;
 
-      //Reset everything on partial success
+      //Reset everything on partial success. The continue below runs the loop increment, so
+      //set -1 here for the next try to be counted as try 0 again.
       if(loopFailMode == LOOP_PARTIAL_SUCCESS || loopFailMode == LOOP_PARTIAL_SUCCESS_NO_LOG) {
-        i = 0;
+        i = -1;
         failureInterval = initialFailureInterval;
       }
       else {
@@ -661,7 +693,7 @@ bool Connection::retryLoop(const char* errorLabel, int maxTries, std::function<b
         throw;
 
       if(loopFailMode != LOOP_PARTIAL_SUCCESS_NO_LOG) {
-        logger->write(string(errorLabel) + ": Error connecting to server, possibly an internet blip, or possibly the server is down or temporarily misconfigured, waiting about " + Global::doubleToString(failureInterval) + " seconds and trying again.");
+        logger->write(string(errorLabel) + ": Attempt failed, waiting about " + Global::doubleToString(failureInterval) + " seconds and trying again. If this keeps happening, it may be an internet blip, or the server may be down or temporarily misconfigured.");
         logger->write(string("Error was:\n") + e.what());
       }
 
@@ -683,7 +715,7 @@ bool Connection::retryLoop(const char* errorLabel, int maxTries, std::function<b
         failureInterval = 7200;
       continue;
     }
-    if(i > 0)
+    if(anyFailure)
       logger->write(string(errorLabel) + ": Connection to server is back!");
     break;
   }
@@ -692,18 +724,28 @@ bool Connection::retryLoop(const char* errorLabel, int maxTries, std::function<b
 
 static Client::ModelInfo parseModelInfo(const json& networkProperties) {
   Client::ModelInfo model;
-  model.name = parseString(networkProperties,"name",MAX_NETWORK_NAME_LEN);
+  model.name = parseNameForPath(networkProperties,"name",MAX_NETWORK_NAME_LEN);
   model.infoUrl = parseStringOrNull(networkProperties,"url",MAX_URL_LEN);
   model.downloadUrl = parseStringOrNull(networkProperties,"model_file",MAX_URL_LEN);
-  model.bytes = parse<size_t>(networkProperties,"model_file_bytes");
+  model.bytes = (size_t)parseInteger<int64_t>(networkProperties,"model_file_bytes",0,(int64_t)1 << 40);
   model.sha256 = parseString(networkProperties,"model_file_sha256",64);
   model.isRandom = parse<bool>(networkProperties,"is_random");
+  //Optional. Ignore bad values rather than failing, so that server-side experimentation with
+  //this field can never break clients.
+  model.backendRefTestLenienceFactor = 1.0;
+  if(networkProperties.find("backend_ref_test_lenience_factor") != networkProperties.end() &&
+     networkProperties["backend_ref_test_lenience_factor"].is_number()) {
+    double x = networkProperties["backend_ref_test_lenience_factor"].get<double>();
+    if(isfinite(x) && x >= 0.01 && x <= 10000.0)
+      model.backendRefTestLenienceFactor = x;
+  }
   return model;
 }
 
 void Connection::parseTask(
   Task& task,
-  const json& response
+  const json& response,
+  int dataBoardLen
 ) {
   std::vector<Sgf::PositionSample> startPosesList;
   if(response.find("start_poses") != response.end()) {
@@ -711,7 +753,17 @@ void Connection::parseTask(
     if(!startPoses.is_array())
       throw StringError("start_poses was not array in response: " + response.dump());
     for(auto& elt : startPoses) {
-      startPosesList.push_back(Sgf::PositionSample::ofJsonLine(elt.dump()));
+      Sgf::PositionSample sample = Sgf::PositionSample::ofJsonLine(elt.dump());
+      string errorMessage;
+      if(!sample.hasValidWeights(errorMessage))
+        throw StringError("Invalid start position from server: " + errorMessage + "\n" + elt.dump());
+      if(sample.board.x_size > dataBoardLen || sample.board.y_size > dataBoardLen)
+        throw StringError(
+          "Start position from server has board size " + Global::intToString(sample.board.x_size) + "x" +
+          Global::intToString(sample.board.y_size) + ", larger than the run's data board length " +
+          Global::intToString(dataBoardLen) + "\n" + elt.dump()
+        );
+      startPosesList.push_back(sample);
     }
   }
 
@@ -731,8 +783,8 @@ void Connection::parseTask(
     json runProperties = parse<json>(response,"run");
 
     task.taskId = ""; //Not currently used by server
-    task.taskGroup = parseString(networkProperties,"name",MAX_NETWORK_NAME_LEN);
-    task.runName = parseString(runProperties,"name",MAX_RUN_NAME_LEN);
+    task.taskGroup = parseNameForPath(networkProperties,"name",MAX_NETWORK_NAME_LEN);
+    task.runName = parseNameForPath(runProperties,"name",MAX_RUN_NAME_LEN);
     task.runInfoUrl = parseString(runProperties,"url",MAX_URL_LEN);
     task.config = parseString(response,"config",MAX_CONFIG_NAME_LEN);
     task.modelBlack = parseModelInfo(networkProperties);
@@ -753,14 +805,14 @@ void Connection::parseTask(
     //lexicographic compare is correct to determine recency
     string mostRecentName;
     if(std::lexicographical_compare(blackCreatedAt.begin(),blackCreatedAt.end(),whiteCreatedAt.begin(),whiteCreatedAt.end()))
-      mostRecentName = parseString(whiteNetworkProperties,"name",MAX_NETWORK_NAME_LEN);
+      mostRecentName = parseNameForPath(whiteNetworkProperties,"name",MAX_NETWORK_NAME_LEN);
     else
-      mostRecentName = parseString(blackNetworkProperties,"name",MAX_NETWORK_NAME_LEN);
+      mostRecentName = parseNameForPath(blackNetworkProperties,"name",MAX_NETWORK_NAME_LEN);
 
     task.taskId = ""; //Not currently used by server
 
     task.taskGroup = "rating_" + mostRecentName;
-    task.runName = parseString(runProperties,"name",MAX_RUN_NAME_LEN);
+    task.runName = parseNameForPath(runProperties,"name",MAX_RUN_NAME_LEN);
     task.runInfoUrl = parseString(runProperties,"url",MAX_URL_LEN);
     task.config = parseString(response,"config",MAX_CONFIG_NAME_LEN);
     task.modelBlack = parseModelInfo(blackNetworkProperties);
@@ -774,10 +826,20 @@ void Connection::parseTask(
     throw StringError("kind was neither 'selfplay' or 'rating' in json response: " + response.dump());
   }
 
-  //Go ahead and try to parse most of the normal fields out of the task config, so as to catch errors early
-  try {
+  //Go ahead and try to parse most of the normal fields out of the task config, both as is and with each of the
+  //per-rep overrides applied, so as to catch errors early
+  auto checkTaskConfig = [&](const string& overrides) {
     istringstream taskCfgIn(task.config);
-    ConfigParser taskCfg(taskCfgIn);
+    const bool allowIncludes = false; //Task configs come from the server
+    ConfigParser taskCfg(taskCfgIn, false, true, allowIncludes);
+    if(overrides.size() > 0)
+      taskCfg.overrideKeys(ConfigParser::parseCommaSeparated(overrides));
+    //Task configs come from the server, so they must not make the client read local files. These are the keys
+    //read from a task config that name local files or directories.
+    for(const char* key: {"startPosesFromSgfDir", "startPosesSgfExcludes", "hintPosesDir"}) {
+      if(taskCfg.contains(key))
+        throw StringError(string("Task configs from the server may not set ") + key + ", since it names local files");
+    }
     SearchParams baseParams = Setup::loadSingleParams(taskCfg,Setup::SETUP_FOR_DISTRIBUTED);
     PlaySettings playSettings;
     const bool isDistributed = true;
@@ -785,11 +847,35 @@ void Connection::parseTask(
       playSettings = PlaySettings::loadForGatekeeper(taskCfg);
     else
       playSettings = PlaySettings::loadForSelfplay(taskCfg, isDistributed);
+    //Constructing a GameRunner reads the game-level settings, such as komi, board sizes, and rules. Task configs
+    //have no position files, so it has nothing to log.
+    Logger silentLogger(nullptr, false, false);
+    GameRunner gameRunner(taskCfg, playSettings, silentLogger);
     (void)baseParams;
-    (void)playSettings;
+    //Training data rows are laid out for boards up to the run's data board length.
+    const GameInitializer* gameInit = gameRunner.getGameInitializer();
+    if(gameInit->getMaxBoardXSize() > dataBoardLen || gameInit->getMaxBoardYSize() > dataBoardLen)
+      throw StringError(
+        "Largest board size " + Global::intToString(gameInit->getMaxBoardXSize()) + "x" +
+        Global::intToString(gameInit->getMaxBoardYSize()) + " is larger than the run's data board length " +
+        Global::intToString(dataBoardLen)
+      );
+  };
+  try {
+    checkTaskConfig(string());
   }
   catch(StringError& e) {
     throw StringError(string("Error parsing task config from server: ") + e.what() + "\nConfig was:\n" + task.config);
+  }
+  for(const string& overrides: task.overrides) {
+    try {
+      checkTaskConfig(overrides);
+    }
+    catch(StringError& e) {
+      throw StringError(
+        string("Error parsing task config from server with overrides ") + overrides + ": " + e.what() + "\nConfig was:\n" + task.config
+      );
+    }
   }
 }
 
@@ -800,40 +886,53 @@ bool Connection::getNextTask(
   bool allowSelfplayTask,
   bool allowRatingTask,
   int taskRepFactor,
+  int dataBoardLen,
   std::function<bool()> shouldStop
 ) {
   (void)baseDir;
 
+  //Set when the server has no task we can accept right now. Then we return without a task instead of retrying here,
+  //so that the caller can release its lock, clean up finished rating games, and recompute allowRatingTask.
+  bool noAcceptableTask = false;
   auto f = [&](int& loopFailMode) {
     (void)loopFailMode;
-    json response;
-
-    while(true) {
-      httplib::MultipartFormDataItems items = {
-        { "git_revision", Version::getGitRevisionWithBackend(), "", "" },
-        { "client_instance_id", clientInstanceId, "", "" },
-        { "task_rep_factor", Global::intToString(taskRepFactor), "", ""},
-        { "allow_selfplay_task", (allowSelfplayTask ? "true" : "false"), "", ""},
-        { "allow_rating_task", (allowRatingTask ? "true" : "false"), "", ""},
-      };
-      httplib::Result postResult = postMulti("/api/tasks/",items);
-      if(!allowRatingTask && postResult && postResult->status == 400 && postResult->body.find("server is only serving rating games right now") != string::npos) {
-        logger->write("Server is only serving rating games right now but we're full on how many we can accept, so we will sleep a while and then retry.");
-        loopFailMode = LOOP_PARTIAL_SUCCESS_NO_LOG;
-        std::this_thread::sleep_for(std::chrono::duration<double>(30.0));
-        throw StringError("Contacted server but rating games were full");
-      }
-      response = parseJson(postResult);
-      string kind = parseString(response,"kind",32);
-      if(kind == "rating" && !allowRatingTask) {
-        std::this_thread::sleep_for(std::chrono::duration<double>(1.0));
-        continue;
-      }
-      break;
+    httplib::MultipartFormDataItems items = {
+      { "git_revision", gitRevisionWithBackendForServer, "", "" },
+      { "client_instance_id", clientInstanceId, "", "" },
+      { "task_rep_factor", Global::intToString(taskRepFactor), "", ""},
+      { "allow_selfplay_task", (allowSelfplayTask ? "true" : "false"), "", ""},
+      { "allow_rating_task", (allowRatingTask ? "true" : "false"), "", ""},
+    };
+    httplib::Result postResult = postMulti("/api/tasks/",items);
+    if(!allowRatingTask && postResult && postResult->status == 400 && postResult->body.find("server is only serving rating games right now") != string::npos) {
+      logger->write("Server is only serving rating games right now but we're full on how many we can accept, so we will sleep a while and then retry.");
+      std::this_thread::sleep_for(std::chrono::duration<double>(30.0));
+      noAcceptableTask = true;
+      return;
     }
-    parseTask(task,response);
+    if(!allowSelfplayTask && postResult && postResult->status == 400 && postResult->body.find("server is only serving selfplay games right now") != string::npos) {
+      logger->write("Server is only serving selfplay games right now but this client only plays rating games, so we will sleep a while and then retry.");
+      std::this_thread::sleep_for(std::chrono::duration<double>(30.0));
+      noAcceptableTask = true;
+      return;
+    }
+    json response = parseJson(postResult);
+    string kind = parseString(response,"kind",32);
+    if(kind == "rating" && !allowRatingTask) {
+      std::this_thread::sleep_for(std::chrono::duration<double>(1.0));
+      noAcceptableTask = true;
+      return;
+    }
+    //The server may still send a selfplay task when it has no rating game to give.
+    if(kind == "selfplay" && !allowSelfplayTask) {
+      std::this_thread::sleep_for(std::chrono::duration<double>(30.0));
+      noAcceptableTask = true;
+      return;
+    }
+    parseTask(task,response,dataBoardLen);
   };
-  return retryLoop("getNextTask",(retryOnFailure ? DEFAULT_MAX_TRIES : 1),shouldStop,f);
+  bool suc = retryLoop("getNextTask",(retryOnFailure ? DEFAULT_MAX_TRIES : 1),shouldStop,f);
+  return suc && !noAcceptableTask;
 }
 
 //STATIC method
@@ -915,8 +1014,10 @@ bool Connection::downloadModelIfNotPresent(
 
   const string path = getModelPath(modelInfo,modelDir);
 
-  std::unique_lock<std::mutex> lock(downloadStateMutex);
   while(true) {
+    //Acquired fresh on every iteration. The cleanup guard below releases it at the end of an
+    //iteration in which we downloaded, so the lock must not outlive the iteration.
+    std::unique_lock<std::mutex> lock(downloadStateMutex);
     //Model already exists
     if(FileUtils::exists(path))
       return true;
@@ -935,6 +1036,8 @@ bool Connection::downloadModelIfNotPresent(
         }
         logger->write("Woke up, other thread finished downloading model");
         //Sleep a little while and then try again to see if we still need to download the model.
+        //Release the lock first so that other threads are not blocked during the sleep.
+        lock.unlock();
         std::this_thread::sleep_for(std::chrono::duration<double>(2.0));
         continue;
       }
@@ -994,20 +1097,112 @@ bool Connection::actuallyDownloadModel(
     ofstream out;
     FileUtils::open(out,tmpPath,ios::binary);
 
+    //Remove the partial or unverified file on any exit other than a successful rename, so that
+    //failed attempts do not leave files behind in the model directory.
+    bool tmpFileRenamed = false;
+    auto removeTmpFile = [&]() {
+      if(!tmpFileRenamed) {
+        out.close();
+        FileUtils::tryRemoveFile(tmpPath);
+      }
+    };
+    Global::CustomScopeGuard<decltype(removeTmpFile)> tmpFileGuard(std::move(removeTmpFile));
+
     ClockTimer timer;
     double lastTime = timer.getSeconds();
 
     size_t totalDataSize = 0;
+    bool serverIgnoresRange = false;
+
+    //Throw away all partial data so far and begin again from byte 0. Used whenever we cannot
+    //trust that the bytes we have so far are a prefix of the true file, e.g. when a retry got
+    //a response that was not a valid continuation of the ranged request we made.
+    auto restartFromBeginning = [&]() {
+      out.close();
+      FileUtils::open(out,tmpPath,ios::binary);
+      totalDataSize = 0;
+    };
 
     auto fInner = [&](int& innerLoopFailMode) {
-      if(totalDataSize >= modelInfo.bytes)
+      if(totalDataSize > modelInfo.bytes) {
+        restartFromBeginning();
+        throw StringError(
+          "Model download received more bytes than the model contains, discarding partial download and restarting from the beginning"
+        );
+      }
+      if(totalDataSize == modelInfo.bytes)
         return;
+      //If we already learned that the server will not honor Range headers, resuming is not
+      //possible at all, so any partial data must be thrown away and downloaded in one piece.
+      if(serverIgnoresRange && totalDataSize > 0)
+        restartFromBeginning();
       const size_t oldTotalDataSize = totalDataSize;
       const size_t startByte = oldTotalDataSize;
       const size_t endByte = modelInfo.bytes-1;
+      const bool requestResume = startByte > 0;
+      if(requestResume)
+        logger->write("Resuming download of model at byte " + Global::uint64ToString(startByte) + " of " + Global::uint64ToString(modelInfo.bytes) + ": " + urlToActuallyUse.originalString);
       const Url proxyToUse = mirrorUseProxy ? proxyUrl : Url();
+
+      //Validate response headers before the content receiver appends any bytes. In particular,
+      //cpp-httplib returns a null Result if the content receiver cancels after an overshoot, so
+      //waiting until after the body has been streamed would lose the 200 status that tells us
+      //the server ignored Range.
+      string responseHeaderError;
+      bool disableRangeResume = false;
+      bool sizeMismatchFatal = false;
+      httplib::ResponseHandler responseHandler = [&](const httplib::Response& headerResponse) {
+        if(requestResume && headerResponse.status == 416) {
+          //We only ever ask for bytes below the size the server told us the file has, so a
+          //416 means the file on the server is smaller than that. Resuming again cannot fix
+          //this, so stop the inner loop and leave it to the outer loop whether to start over.
+          sizeMismatchFatal = true;
+          responseHeaderError =
+            "Server gave response status code 416 Range Not Satisfiable when resuming at byte " +
+            Global::uint64ToString(startByte) + ", the model file on the server is smaller than the expected " +
+            Global::uint64ToString(modelInfo.bytes) + " bytes";
+          return false;
+        }
+        if(headerResponse.status != 200 && headerResponse.status != 206) {
+          ostringstream outs;
+          outs << "Server gave response status code " << headerResponse.status << " instead of 200 OK or 206 Partial Content";
+          for(const auto& header : headerResponse.headers)
+            outs << "\nHeader: " << header.first << ": " << header.second;
+          responseHeaderError = outs.str();
+          return false;
+        }
+
+        if(requestResume && headerResponse.status == 200) {
+          disableRangeResume = true;
+          responseHeaderError =
+            "Server ignored the Range header on a resumed download and sent the full file, "
+            "discarding partial download and restarting from the beginning";
+          return false;
+        }
+
+        //A 206 must say which bytes it carries, and they must start where we are. This is checked
+        //even when we did not ask for a range, in case a broken server or cache sends one anyway.
+        if(headerResponse.status == 206) {
+          string contentRange;
+          for(const auto& header : headerResponse.headers) {
+            if(Global::toLower(header.first) == "content-range")
+              contentRange = header.second;
+          }
+          const string expectedPrefix = string("bytes ") + Global::uint64ToString(startByte) + "-";
+          if(contentRange == "" || Global::toLower(contentRange).rfind(expectedPrefix,0) != 0) {
+            disableRangeResume = requestResume;
+            responseHeaderError =
+              "Server returned 206 Partial Content with " +
+              (contentRange == "" ? string("no Content-Range header") : string("unexpected Content-Range \"") + contentRange + "\"") +
+              ", discarding any partial download and restarting from the beginning";
+            return false;
+          }
+        }
+        return true;
+      };
+
       httplib::Result response = oneShotDownload(
-        logger, urlToActuallyUse, caCertsFile, proxyToUse, startByte, endByte,
+        logger, urlToActuallyUse, caCertsFile, proxyToUse, startByte, endByte, responseHandler,
         [&out,&totalDataSize,&shouldStop,this,&timer,&lastTime,&urlToActuallyUse,&modelInfo](const char* data, size_t data_length) {
           out.write(data, data_length);
           totalDataSize += data_length;
@@ -1029,8 +1224,37 @@ bool Connection::actuallyDownloadModel(
       if(shouldStop())
         throw StringError("Stopping because shouldStop is true");
 
-      if(totalDataSize > oldTotalDataSize)
-        innerLoopFailMode = LOOP_PARTIAL_SUCCESS;
+      if(responseHeaderError != "") {
+        if(sizeMismatchFatal)
+          innerLoopFailMode = LOOP_FATAL_FAIL;
+        if(disableRangeResume) {
+          serverIgnoresRange = true;
+          restartFromBeginning();
+        }
+        throw StringError(responseHeaderError);
+      }
+
+      if(totalDataSize > modelInfo.bytes) {
+        if(!requestResume) {
+          //A full response with more bytes than the server said the file has means the server's
+          //metadata does not match its file. Requesting again within this attempt cannot fix
+          //this, so stop the inner loop and leave it to the outer loop whether to start over.
+          innerLoopFailMode = LOOP_FATAL_FAIL;
+          throw StringError(
+            "Model file was larger than expected, got more than " + Global::uint64ToString(modelInfo.bytes) + " bytes"
+          );
+        }
+        restartFromBeginning();
+        throw StringError(
+          "Model download received more bytes than the model contains, discarding partial download and restarting from the beginning"
+        );
+      }
+
+      if(totalDataSize > oldTotalDataSize) {
+        //Only retained bytes count as partial success. If Range is unavailable, the next retry
+        //must discard this incomplete full response, so it must consume the normal retry budget.
+        innerLoopFailMode = serverIgnoresRange ? LOOP_RETRYABLE_FAIL : LOOP_PARTIAL_SUCCESS;
+      }
 
       if(response == nullptr)
         throw StringError("No response from server");
@@ -1045,13 +1269,6 @@ bool Connection::actuallyDownloadModel(
           "Model file was incompletely downloaded, only got " + Global::int64ToString(totalDataSize) +
           " bytes out of " + Global::uint64ToString(modelInfo.bytes)
         );
-      if(totalDataSize > modelInfo.bytes) {
-        innerLoopFailMode = LOOP_FATAL_FAIL;
-        throw StringError(
-          "Model file was larger than expected, got " + Global::int64ToString(totalDataSize) +
-          " bytes out of " + Global::uint64ToString(modelInfo.bytes)
-        );
-      }
     };
     retryLoop("downloadModel",DEFAULT_MAX_TRIES,shouldStop,fInner);
     out.close();
@@ -1072,7 +1289,17 @@ bool Connection::actuallyDownloadModel(
     }
 
     //Done! Rename the file into the right place
-    std::rename(tmpPath.c_str(),path.c_str());
+    try {
+      FileUtils::rename(tmpPath,path);
+      tmpFileRenamed = true;
+    }
+    catch(const IOError& e) {
+      //If the file is already there, some other process downloaded it meanwhile, which is as good
+      //as our own copy. Our tmp file is removed by the guard above.
+      if(!FileUtils::exists(path))
+        throw;
+      logger->write(string("Model file already exists, keeping the existing file. Rename error was: ") + e.what());
+    }
 
     logger->write(string("Done downloading ") + Global::uint64ToString(totalDataSize) + " bytes for model: " + urlToActuallyUse.originalString);
   };

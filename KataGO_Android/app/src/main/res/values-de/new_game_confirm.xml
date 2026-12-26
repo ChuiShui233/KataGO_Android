@@ -1,0 +1,6 @@
+<resources>
+    <string name="new_game_confirm_title">Neues Spiel starten?</string>
+    <string name="new_game_confirm_message">Das laufende Spiel endet. Speichere es vorher, wenn du es behalten möchtest.</string>
+    <string name="new_game_confirm_primary">Neues Spiel starten</string>
+    <string name="new_game_confirm_close">Abbrechen</string>
+</resources>

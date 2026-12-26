@@ -26,6 +26,16 @@
 #include "memory.hpp"
 #include "utils.hpp"
 
+#if (defined(__ANDROID__) || defined(__linux__)) && __has_include(<drm/xe_drm.h>)
+#include <drm/xe_drm.h>
+#ifdef DRM_XE_TOPO_SIMD16_EU_PER_DSS
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#define CLVK_XE_GT_TOPOLOGY_SUPPORTED
+#endif
+#endif
+
 constexpr VkMemoryPropertyFlags cvk_device::buffer_supported_memory_types[];
 constexpr VkMemoryPropertyFlags cvk_device::image_supported_memory_types[];
 
@@ -59,6 +69,8 @@ void cvk_device::init_vulkan_properties(VkInstance instance) {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES;
     m_integer_dot_product_properties.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_PROPERTIES;
+    m_shader_core_builtins_properties.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CORE_BUILTINS_PROPERTIES_ARM;
 
     //--- Get maxMemoryAllocationSize for figuring out the  max single buffer
     // allocation size and default init when the extension is not supported
@@ -89,6 +101,8 @@ void cvk_device::init_vulkan_properties(VkInstance instance) {
                          m_float_controls_properties),
             VER_EXT_PROP(VK_MAKE_VERSION(1, 3, 0), nullptr,
                          m_integer_dot_product_properties),
+            VER_EXT_PROP(0, VK_ARM_SHADER_CORE_BUILTINS_EXTENSION_NAME,
+                         m_shader_core_builtins_properties),
         };
 #undef VER_EXT_PROP
 
@@ -116,6 +130,137 @@ void cvk_device::init_vulkan_properties(VkInstance instance) {
             "Failed to get pointer to vkGetPhysicalDeviceProperties2KHR()");
     }
     func(m_pdev, &properties);
+}
+
+#ifdef CLVK_XE_GT_TOPOLOGY_SUPPORTED
+static bool get_drm_render_node_path(VkPhysicalDevice pdev,
+                                     std::string& render_path) {
+    if (pdev == VK_NULL_HANDLE) {
+        return false;
+    }
+
+    VkPhysicalDeviceDrmPropertiesEXT drm_props{};
+    drm_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT;
+    VkPhysicalDeviceProperties2 props{};
+    props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    props.pNext = &drm_props;
+    vkGetPhysicalDeviceProperties2(pdev, &props);
+    if (!drm_props.hasRender) {
+        return false;
+    }
+
+    render_path = "/dev/dri/renderD" + std::to_string(drm_props.renderMinor);
+    return true;
+}
+
+static bool query_xe_gt_topology(const std::string& render_path,
+                                 std::vector<uint8_t>& topology) {
+    int fd = open(render_path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+
+    drm_xe_device_query query{};
+    query.query = DRM_XE_DEVICE_QUERY_GT_TOPOLOGY;
+    query.size = 0;
+    if (ioctl(fd, DRM_IOCTL_XE_DEVICE_QUERY, &query) != 0 || query.size == 0) {
+        close(fd);
+        return false;
+    }
+
+    topology.resize(query.size);
+    query.data = reinterpret_cast<uintptr_t>(topology.data());
+    if (ioctl(fd, DRM_IOCTL_XE_DEVICE_QUERY, &query) != 0) {
+        close(fd);
+        return false;
+    }
+    close(fd);
+    return true;
+}
+
+static uint32_t count_set_bits(const uint8_t* mask, size_t num_bytes) {
+    uint32_t count = 0;
+    for (size_t i = 0; i < num_bytes; i++) {
+        count += __builtin_popcount(mask[i]);
+    }
+    return count;
+}
+
+static void merge_dss_mask(std::vector<uint8_t>& dss_mask,
+                           const drm_xe_query_topology_mask* topo) {
+    if (dss_mask.size() < topo->num_bytes) {
+        dss_mask.resize(topo->num_bytes, 0);
+    }
+    for (uint32_t i = 0; i < topo->num_bytes; i++) {
+        dss_mask[i] |= topo->mask[i];
+    }
+}
+
+static bool parse_xe_gt_topology_compute_units(const std::vector<uint8_t>& buf,
+                                               uint32_t& compute_units) {
+    std::vector<uint8_t> dss_mask;
+    uint32_t eu_per_dss = 0;
+    size_t offset = 0;
+    while (offset + sizeof(drm_xe_query_topology_mask) <= buf.size()) {
+        auto* topo = reinterpret_cast<const drm_xe_query_topology_mask*>(
+            buf.data() + offset);
+        size_t entry_size =
+            sizeof(drm_xe_query_topology_mask) + topo->num_bytes;
+        if (offset + entry_size > buf.size()) {
+            return false;
+        }
+        if (topo->gt_id == 0) {
+            switch (topo->type) {
+            case DRM_XE_TOPO_DSS_GEOMETRY:
+            case DRM_XE_TOPO_DSS_COMPUTE:
+                merge_dss_mask(dss_mask, topo);
+                break;
+            case DRM_XE_TOPO_EU_PER_DSS:
+            case DRM_XE_TOPO_SIMD16_EU_PER_DSS:
+                eu_per_dss = count_set_bits(topo->mask, topo->num_bytes);
+                break;
+            default:
+                break;
+            }
+        }
+        offset += entry_size;
+    }
+
+    uint32_t active_dss = count_set_bits(dss_mask.data(), dss_mask.size());
+    compute_units = active_dss * eu_per_dss;
+    return compute_units > 0;
+}
+
+static uint32_t get_xe_max_compute_units(VkPhysicalDevice pdev) {
+    std::string render_path;
+    if (!get_drm_render_node_path(pdev, render_path)) {
+        return 0;
+    }
+    std::vector<uint8_t> topology;
+    if (!query_xe_gt_topology(render_path, topology)) {
+        return 0;
+    }
+    uint32_t compute_units = 0;
+    if (!parse_xe_gt_topology_compute_units(topology, compute_units)) {
+        return 0;
+    }
+    return compute_units;
+}
+#endif
+
+void cvk_device::init_max_compute_units() {
+    m_max_compute_units = 1u;
+    if (m_clvk_properties->max_compute_units() != 0) {
+        m_max_compute_units = m_clvk_properties->max_compute_units();
+    } else if (m_shader_core_builtins_properties.shaderCoreCount != 0) {
+        m_max_compute_units = m_shader_core_builtins_properties.shaderCoreCount;
+    }
+#ifdef CLVK_XE_GT_TOPOLOGY_SUPPORTED
+    else if (uint32_t xe_cu = get_xe_max_compute_units(m_pdev); xe_cu != 0) {
+        m_max_compute_units = xe_cu;
+    }
+#endif
+    cvk_info_fn("%u", m_max_compute_units);
 }
 
 void cvk_device::init_clvk_runtime_behaviors() {
@@ -254,6 +399,10 @@ bool cvk_device::init_extensions() {
         VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME,
         VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME,
         VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME,
+        VK_KHR_SHADER_FMA_EXTENSION_NAME,
+        VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME,
+        VK_ARM_SHADER_CORE_BUILTINS_EXTENSION_NAME,
+        VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_EXTENSION_NAME,
     };
 
     if (m_properties.apiVersion < VK_MAKE_VERSION(1, 2, 0)) {
@@ -317,6 +466,12 @@ void cvk_device::init_features(VkInstance instance) {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES;
     m_features_queue_global_priority.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GLOBAL_PRIORITY_QUERY_FEATURES_KHR;
+    m_features_shader_fma.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FMA_FEATURES_KHR;
+    m_features_shader_atomic_float.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_FEATURES_EXT;
+    m_features_subgroup_uniform_control_flow.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR;
 
     std::vector<std::tuple<uint32_t, const char*, VkBaseOutStructure*>>
         coreversion_extension_features = {
@@ -353,6 +508,13 @@ void cvk_device::init_features(VkInstance instance) {
                          m_features_shader_integer_dot_product),
             VER_EXT_FEAT(0, VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME,
                          m_features_queue_global_priority),
+            VER_EXT_FEAT(0, VK_KHR_SHADER_FMA_EXTENSION_NAME,
+                         m_features_shader_fma),
+            VER_EXT_FEAT(0, VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME,
+                         m_features_shader_atomic_float),
+            VER_EXT_FEAT(
+                0, VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_EXTENSION_NAME,
+                m_features_subgroup_uniform_control_flow),
 
 #undef VER_EXT_FEAT
         };
@@ -400,6 +562,9 @@ void cvk_device::init_features(VkInstance instance) {
     cvk_info(
         "subgroup extended types: %d",
         m_features_shader_subgroup_extended_types.shaderSubgroupExtendedTypes);
+    cvk_info("subgroup uniform control flow: %d",
+             m_features_subgroup_uniform_control_flow
+                 .shaderSubgroupUniformControlFlow);
 
     // Selectively enable core features.
     if (supported_features.features.shaderInt16) {
@@ -482,6 +647,21 @@ void cvk_device::init_compiler_options() {
             " -rounding-mode-rte=" + join(',', roundingModeRTE) + " ";
     }
 
+    std::vector<std::string> spvKhrFMA;
+    if (m_features_shader_fma.shaderFmaFloat16 && supports_fp16()) {
+        spvKhrFMA.push_back("16");
+    }
+    if (m_features_shader_fma.shaderFmaFloat32) {
+        spvKhrFMA.push_back("32");
+    }
+    if (m_features_shader_fma.shaderFmaFloat64 && supports_fp64()) {
+        spvKhrFMA.push_back("64");
+    }
+    if (spvKhrFMA.size() > 0) {
+        m_device_compiler_options +=
+            " -spv-khr-fma=" + join(',', spvKhrFMA) + " ";
+    }
+
     // Types support
     if (!supports_fp16()) {
         m_device_compiler_options += " -fp16=0 ";
@@ -511,6 +691,9 @@ void cvk_device::init_compiler_options() {
 
     if (supports_dot_product()) {
         m_device_compiler_options += " -cl-arm-integer-dot-product ";
+    }
+    if (supports_subgroup_uniform_control_flow()) {
+        m_device_compiler_options += " -subgroup-uniform-control-flow ";
     }
 
     // Builtin options
@@ -592,7 +775,9 @@ void cvk_device::build_extension_ils_list() {
             MAKE_NAME_VERSION(1, 0, 0, "cl_khr_device_uuid"));
         VkSubgroupFeatureFlags required_subgroup_ops =
             VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
-        if ((m_subgroup_properties.supportedOperations &
+        if ((m_subgroup_properties.supportedStages &
+             VK_SHADER_STAGE_COMPUTE_BIT) &&
+            (m_subgroup_properties.supportedOperations &
              required_subgroup_ops) == required_subgroup_ops &&
             (m_features_shader_subgroup_extended_types
                  .shaderSubgroupExtendedTypes == VK_TRUE)) {
@@ -642,6 +827,27 @@ void cvk_device::build_extension_ils_list() {
         m_has_int8_support = true;
     }
 
+    VkSubgroupFeatureFlags required_khr_subgroup_ops =
+        VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT |
+        VK_SUBGROUP_FEATURE_BALLOT_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT;
+    bool can_support_khr_subgroups =
+        supports_subgroups() &&
+        ((m_subgroup_properties.supportedOperations &
+          required_khr_subgroup_ops) == required_khr_subgroup_ops) &&
+        (vulkan_spirv_env() >= SPV_ENV_VULKAN_1_2);
+    if (can_support_khr_subgroups) {
+        if (m_clvk_properties->subgroup_independent_forward_progress()) {
+            m_extensions.push_back(
+                MAKE_NAME_VERSION(1, 0, 0, "cl_khr_subgroups"));
+        }
+        if (supports_int8() && m_features.features.shaderInt16 &&
+            m_features_16bit_storage.storageBuffer16BitAccess &&
+            m_features.features.shaderInt64) {
+            m_extensions.push_back(
+                MAKE_NAME_VERSION(1, 0, 0, "cl_khr_subgroup_extended_types"));
+        }
+    }
+
     // Report cl_khr_pci_bus_info if VK_EXT_pci_bus_info is supported
     if (is_vulkan_extension_enabled(VK_EXT_PCI_BUS_INFO_EXTENSION_NAME)) {
         m_extensions.push_back(
@@ -675,13 +881,21 @@ void cvk_device::build_extension_ils_list() {
             1, 0, 0, "cl_arm_integer_dot_product_accumulate_int16"));
     }
 
+    if (is_vulkan_extension_enabled(
+            VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME)) {
+        m_extensions.push_back(
+            MAKE_NAME_VERSION(1, 0, 0, CL_EXT_FLOAT_ATOMICS_EXTENSION_NAME));
+    }
+
     auto config_extensions = config.device_extensions();
     for (auto& config_extension : config_extensions) {
-        cl_name_version extension;
+        if (is_extension_enabled(config_extension.c_str())) {
+            continue;
+        }
+        cl_name_version extension{};
         extension.version = CL_MAKE_VERSION(0, 0, 0);
-        memcpy(extension.name, config_extension.c_str(),
-               std::min(config_extension.size(),
-                        (size_t)CL_NAME_VERSION_MAX_NAME_SIZE));
+        strncpy(extension.name, config_extension.c_str(),
+                CL_NAME_VERSION_MAX_NAME_SIZE - 1);
         m_extensions.push_back(extension);
     }
 
@@ -698,6 +912,11 @@ void cvk_device::build_extension_ils_list() {
             }
         }
     }
+
+    m_has_subgroup_ifp_support =
+        supports_subgroups() &&
+        (m_clvk_properties->subgroup_independent_forward_progress() ||
+         is_extension_enabled("cl_khr_subgroups"));
 
     // Build extension string
     for (auto& ext : m_extensions) {
@@ -768,6 +987,24 @@ void cvk_device::build_extension_ils_list() {
         }
         m_opencl_c_features.push_back(MAKE_NAME_VERSION(
             3, 0, 0, "__opencl_c_integer_dot_product_input_4x8bit_packed"));
+    }
+    if (m_features_shader_atomic_float.shaderBufferFloat32AtomicAdd) {
+        m_opencl_c_features.push_back(MAKE_NAME_VERSION(
+            3, 0, 0, "__opencl_c_ext_fp32_global_atomic_add"));
+    }
+    if (m_features_shader_atomic_float.shaderSharedFloat32AtomicAdd) {
+        m_opencl_c_features.push_back(
+            MAKE_NAME_VERSION(3, 0, 0, "__opencl_c_ext_fp32_local_atomic_add"));
+    }
+    if (supports_fp64()) {
+        if (m_features_shader_atomic_float.shaderBufferFloat64AtomicAdd) {
+            m_opencl_c_features.push_back(MAKE_NAME_VERSION(
+                3, 0, 0, "__opencl_c_ext_fp64_global_atomic_add"));
+        }
+        if (m_features_shader_atomic_float.shaderSharedFloat64AtomicAdd) {
+            m_opencl_c_features.push_back(MAKE_NAME_VERSION(
+                3, 0, 0, "__opencl_c_ext_fp64_local_atomic_add"));
+        }
     }
 }
 
@@ -1100,6 +1337,9 @@ void cvk_device::log_limits_and_memory_information() {
 
 bool cvk_device::init(VkInstance instance) {
     cvk_info("Initialising device %s", m_properties.deviceName);
+    if (config.device_name.set) {
+        cvk_info("Reported as %s", config.device_name().c_str());
+    }
     cvk_info("  API Version: %s",
              vulkan_version_string(m_properties.apiVersion).c_str());
 
@@ -1116,11 +1356,15 @@ bool cvk_device::init(VkInstance instance) {
 
     init_clvk_runtime_behaviors();
 
+    init_max_compute_units();
+
     init_driver_behaviors();
 
     init_features(instance);
 
     init_command_pointers(instance);
+
+    init_spirv_environment();
 
     build_extension_ils_list();
 
@@ -1131,8 +1375,6 @@ bool cvk_device::init(VkInstance instance) {
     if (!create_vulkan_queues_and_device(num_queues, queue_family)) {
         return false;
     }
-
-    init_spirv_environment();
 
     log_limits_and_memory_information();
 
@@ -1219,12 +1461,29 @@ bool cvk_device::supports_capability(spv::Capability capability) const {
         return m_float_controls_properties.shaderDenormFlushToZeroFloat32 ||
                m_float_controls_properties.shaderDenormFlushToZeroFloat16 ||
                m_float_controls_properties.shaderDenormFlushToZeroFloat64;
+    case spv::CapabilitySignedZeroInfNanPreserve:
+        return m_float_controls_properties
+                   .shaderSignedZeroInfNanPreserveFloat32 ||
+               m_float_controls_properties
+                   .shaderSignedZeroInfNanPreserveFloat16 ||
+               m_float_controls_properties
+                   .shaderSignedZeroInfNanPreserveFloat64;
+    case spv::CapabilityFMAKHR:
+        return m_features_shader_fma.shaderFmaFloat16 ||
+               m_features_shader_fma.shaderFmaFloat32 ||
+               m_features_shader_fma.shaderFmaFloat64;
     case spv::CapabilityDotProduct:
     case spv::CapabilityDotProductInput4x8BitPacked:
         return supports_dot_product();
     case spv::CapabilityDotProductInput4x8Bit:
     case spv::CapabilityDotProductInputAll:
         return supports_dot_product() && supports_int8();
+    case spv::CapabilityAtomicFloat32AddEXT:
+        return m_features_shader_atomic_float.shaderBufferFloat32AtomicAdd ||
+               m_features_shader_atomic_float.shaderSharedFloat32AtomicAdd;
+    case spv::CapabilityAtomicFloat64AddEXT:
+        return m_features_shader_atomic_float.shaderBufferFloat64AtomicAdd ||
+               m_features_shader_atomic_float.shaderSharedFloat64AtomicAdd;
     // Capabilities that have not yet been mapped to Vulkan features:
     default:
         cvk_warn_fn("Capability %d not yet mapped to a feature.", capability);
@@ -1280,6 +1539,25 @@ void cvk_device::select_work_group_size(
     } while (changed);
 }
 
+cl_int cvk_device::get_host_timer(cl_ulong* ts) const {
+    auto vkdev = vulkan_device();
+
+    uint64_t max_deviation;
+    uint64_t timestamp;
+    VkCalibratedTimestampInfoEXT timestamp_info = {
+        VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT, nullptr,
+        VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT};
+    auto res = m_vkfns.vkGetCalibratedTimestampsEXT(vkdev, 1, &timestamp_info,
+                                                    &timestamp, &max_deviation);
+    if (res != VK_SUCCESS) {
+        cvk_error_fn("vkGetCalibratedTimestampsEXT failed %d %s", res,
+                     vulkan_error_string(res));
+        return CL_OUT_OF_RESOURCES;
+    }
+    *ts = timestamp;
+    return CL_SUCCESS;
+}
+
 cl_int cvk_device::get_device_host_timer(cl_ulong* device_timestamp,
                                          cl_ulong* host_timestamp) const {
     auto vkdev = vulkan_device();
@@ -1288,55 +1566,39 @@ cl_int cvk_device::get_device_host_timer(cl_ulong* device_timestamp,
     uint64_t max_deviation;
     VkCalibratedTimestampInfoEXT timestamp_infos[2] = {
         {VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT, nullptr,
-         VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT},
+         VK_TIME_DOMAIN_DEVICE_EXT},
         {VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT, nullptr,
-         VK_TIME_DOMAIN_DEVICE_EXT}};
+         VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT}};
 
-    uint32_t num_requested_timestamps;
-    if (device_timestamp == nullptr) {
-        num_requested_timestamps = 1;
-    } else {
-        num_requested_timestamps = 2;
-    }
-
-    auto res = m_vkfns.vkGetCalibratedTimestampsEXT(
-        vkdev, num_requested_timestamps, timestamp_infos, timestamps,
-        &max_deviation);
+    auto res = m_vkfns.vkGetCalibratedTimestampsEXT(vkdev, 2, timestamp_infos,
+                                                    timestamps, &max_deviation);
     if (res != VK_SUCCESS) {
         cvk_error_fn("vkGetCalibratedTimestampsEXT failed %d %s", res,
                      vulkan_error_string(res));
         return CL_OUT_OF_RESOURCES;
     }
-
-    *host_timestamp = timestamps[0];
-    if (device_timestamp != nullptr) {
-        *device_timestamp = timestamp_to_ns(timestamps[1]);
-    }
+    *device_timestamp = timestamp_to_ns(timestamps[0]);
+    *host_timestamp = timestamps[1];
 
     return CL_SUCCESS;
 }
 
-cl_int cvk_device::update_device_host_timer_no_lock() {
-    return get_device_host_timer(&m_sync_dev, &m_sync_host);
-}
-
-cl_int cvk_device::update_device_host_timer() {
+cl_int cvk_device::device_timer_to_host(cl_ulong start_dev, cl_ulong end_dev,
+                                        cl_ulong& start_host,
+                                        cl_ulong& end_host) {
     std::lock_guard<std::mutex> lock(m_sync_mutex);
-    return update_device_host_timer_no_lock();
-}
-
-cl_int cvk_device::device_timer_to_host(cl_ulong dev, cl_ulong& host) {
-    std::lock_guard<std::mutex> lock(m_sync_mutex);
-    if (dev > m_sync_dev) {
-        cl_int err = update_device_host_timer_no_lock();
+    if (start_dev > m_sync_dev || end_dev > m_sync_dev) {
+        cl_int err = get_device_host_timer(&m_sync_dev, &m_sync_host);
         if (err != CL_SUCCESS) {
             return err;
         }
     }
     if (m_sync_host > m_sync_dev) {
-        host = (m_sync_host - m_sync_dev) + dev;
+        start_host = (m_sync_host - m_sync_dev) + start_dev;
+        end_host = (m_sync_host - m_sync_dev) + end_dev;
     } else {
-        host = dev - (m_sync_dev - m_sync_host);
+        start_host = start_dev - (m_sync_dev - m_sync_host);
+        end_host = end_dev - (m_sync_dev - m_sync_host);
     }
     return CL_SUCCESS;
 }

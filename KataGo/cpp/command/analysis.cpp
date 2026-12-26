@@ -45,6 +45,12 @@ struct AnalyzeRequest {
   vector<int> avoidMoveUntilByLocBlack;
   vector<int> avoidMoveUntilByLocWhite;
 
+  //Root focus moves, their relative weights, and the probability that each root playout is redirected into one of them.
+  //The set_focus action may change these while the request is open, under openRequestsMutex.
+  vector<Loc> focusMoves;
+  vector<double> focusWeights;
+  double focusProb;
+
   //Starts with STATUS_IN_QUEUE.
   //Thread that grabs it from queue it changes it to STATUS_POPPED
   //Once search is fully started thread sticks in its own thread index
@@ -56,6 +62,71 @@ struct AnalyzeRequest {
   std::atomic<int> status;
 };
 
+//Used when focusMoves is specified without focusProb.
+static constexpr double DEFAULT_FOCUS_PROB = 0.5;
+
+//Parse a json array of integers from min to max. Elements may also be floats with a whole number value, such as 1.0,
+//since some json libraries write numbers that way. Returns false if any element is not such a number.
+static bool tryParseIntegerArray(const json& value, int64_t min, int64_t max, vector<int64_t>& out) {
+  out.clear();
+  if(!value.is_array())
+    return false;
+  for(const json& elt: value) {
+    int64_t x;
+    if(elt.is_number_unsigned()) {
+      uint64_t u = elt.get<uint64_t>();
+      if(u > (uint64_t)std::numeric_limits<int64_t>::max())
+        return false;
+      x = (int64_t)u;
+    }
+    else if(elt.is_number_integer()) {
+      x = elt.get<int64_t>();
+    }
+    else if(elt.is_number_float()) {
+      double d = elt.get<double>();
+      //Check that the conversion is defined before doing it. Both bounds are exact as doubles. The range check against
+      //min and max is done below on the converted integer, since they may not be exact as doubles.
+      if(!std::isfinite(d) || d != std::floor(d) || d < -9223372036854775808.0 || d >= 9223372036854775808.0)
+        return false;
+      x = (int64_t)d;
+    }
+    else {
+      return false;
+    }
+    if(x < min || x > max)
+      return false;
+    out.push_back(x);
+  }
+  return true;
+}
+
+static bool tryParseIntArray(const json& value, vector<int>& out) {
+  vector<int64_t> buf;
+  out.clear();
+  if(!tryParseIntegerArray(value, std::numeric_limits<int>::min(), std::numeric_limits<int>::max(), buf))
+    return false;
+  out.assign(buf.begin(), buf.end());
+  return true;
+}
+
+//Number of single-character insertions, deletions, or substitutions to turn one string into the other, ignoring case.
+static int caseInsensitiveEditDistance(const string& a, const string& b) {
+  string x = Global::toLower(a);
+  string y = Global::toLower(b);
+  vector<int> prev(y.size()+1);
+  vector<int> cur(y.size()+1);
+  for(size_t j = 0; j <= y.size(); j++)
+    prev[j] = (int)j;
+  for(size_t i = 1; i <= x.size(); i++) {
+    cur[0] = (int)i;
+    for(size_t j = 1; j <= y.size(); j++) {
+      int substituteCost = prev[j-1] + (x[i-1] == y[j-1] ? 0 : 1);
+      cur[j] = std::min(substituteCost, std::min(prev[j] + 1, cur[j-1] + 1));
+    }
+    std::swap(prev,cur);
+  }
+  return prev[y.size()];
+}
 
 int MainCmds::analysis(const vector<string>& args) {
   Board::initHash();
@@ -124,6 +195,7 @@ int MainCmds::analysis(const vector<string>& args) {
   const bool logAllResponses = cfg.contains("logAllResponses") ? cfg.getBool("logAllResponses") : false;
   const bool logErrorsAndWarnings = cfg.contains("logErrorsAndWarnings") ? cfg.getBool("logErrorsAndWarnings") : true;
   const bool logSearchInfo = cfg.contains("logSearchInfo") ? cfg.getBool("logSearchInfo") : false;
+  const PrintTreeOptions logSearchTreeOptions = Setup::loadLogSearchTreeOptions(cfg);
 
   const bool warnUnusedFields = cfg.contains("warnUnusedFields") ? cfg.getBool("warnUnusedFields") : true;
 
@@ -147,7 +219,7 @@ int MainCmds::analysis(const vector<string>& args) {
     patternBonusTable = std::move(tables[0]);
   }
 
-  const int analysisPVLen = cfg.contains("analysisPVLen") ? cfg.getInt("analysisPVLen",1,100) : 15;
+  const int analysisPVLen = cfg.contains("analysisPVLen") ? cfg.getInt("analysisPVLen",1,1000) : 15;
   const bool assumeMultipleStartingBlackMovesAreHandicap =
     cfg.contains("assumeMultipleStartingBlackMovesAreHandicap") ? cfg.getBool("assumeMultipleStartingBlackMovesAreHandicap") : true;
   const bool preventEncore = cfg.contains("preventCleanupPhase") ? cfg.getBool("preventCleanupPhase") : true;
@@ -158,18 +230,17 @@ int MainCmds::analysis(const vector<string>& args) {
     Setup::initializeSession(cfg);
     const int expectedConcurrentEvals = numAnalysisThreads * defaultParams.numThreads;
     const bool defaultRequireExactNNLen = false;
-    const int defaultMaxBatchSize = -1;
     const bool disableFP16 = false;
     const string expectedSha256 = "";
     nnEval = Setup::initializeNNEvaluator(
       modelFile,modelFile,expectedSha256,cfg,logger,seedRand,expectedConcurrentEvals,
-      NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+      NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,Setup::MaxBatchSizeRequest::requireFromConfig(),defaultRequireExactNNLen,disableFP16,
       Setup::SETUP_FOR_ANALYSIS
     );
     if(humanModelFile != "") {
       humanEval = Setup::initializeNNEvaluator(
         humanModelFile,humanModelFile,expectedSha256,cfg,logger,seedRand,expectedConcurrentEvals,
-        NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+        NNPos::MAX_BOARD_LEN,NNPos::MAX_BOARD_LEN,Setup::MaxBatchSizeRequest::requireFromConfig(),defaultRequireExactNNLen,disableFP16,
         Setup::SETUP_FOR_ANALYSIS
       );
       if(!humanEval->requiresSGFMetadata()) {
@@ -245,24 +316,38 @@ int MainCmds::analysis(const vector<string>& args) {
     "firstReportDuringSearchAfter",
     "priority",
     "allowMoves",
-    "avoidMoves"
+    "avoidMoves",
+    "focusMoves",
+    "focusWeights",
+    "focusProb",
+    "targetId"
+  };
+  //Fields of the special actions that apply to every matching query unless an optional field narrows them down.
+  //For these, a field whose name is a likely typo of one of the action's own fields is an error, since otherwise
+  //the action could terminate or change far more than intended. Other extra fields are allowed and echoed back.
+  const std::map<std::string,std::set<std::string>> broadActionKeys = {
+    {"terminate", {"terminateId","turnNumbers"}},
+    {"terminate_all", {"turnNumbers"}},
+    {"set_focus", {"targetId","turnNumbers","focusMoves","focusWeights","focusProb"}},
   };
 
   ThreadSafeQueue<string*> toWriteQueue;
-  auto writeLoop = [&toWriteQueue,&logAllResponses,&logger]() {
+  auto writeLoop = [&toWriteQueue]() {
     while(true) {
       string* message;
       bool suc = toWriteQueue.waitPop(message);
       if(!suc)
         break;
       cout << *message << endl;
-      if(logAllResponses)
-        logger.write("Response: " + *message);
       delete message;
     }
   };
 
-  auto pushToWrite = [&toWriteQueue](string* s) {
+  auto pushToWrite = [&toWriteQueue,&logAllResponses,&logger](string* s) {
+    //Log on the thread that produced the response, rather than on the write thread, so that the log order
+    //of a response relative to the request or error that produced it does not depend on thread timing.
+    if(logAllResponses)
+      logger.write("Response: " + *s);
     bool suc = toWriteQueue.forcePush(s);
     if(!suc)
       delete s;
@@ -342,7 +427,7 @@ int MainCmds::analysis(const vector<string>& args) {
   }
 
   auto analysisLoop = [
-    &logger,&toAnalyzeQueue,&reportAnalysis,&reportNoAnalysis,&logSearchInfo,&nnEval,&openRequestsMutex,&openRequests
+    &logger,&toAnalyzeQueue,&reportAnalysis,&reportNoAnalysis,&logSearchInfo,&logSearchTreeOptions,&nnEval,&openRequestsMutex,&openRequests
   ](AsyncBot* bot, int threadIdx) {
     while(true) {
       std::pair<std::pair<int64_t,int64_t>,AnalyzeRequest*> analysisItem;
@@ -366,13 +451,19 @@ int MainCmds::analysis(const vector<string>& args) {
         double searchFactor = 1.0;
 
         //Handle termination between the time we pop and the search starts
-        std::function<void()> onSearchBegun = [&request,&bot,&threadIdx]() {
+        std::function<void()> onSearchBegun = [&request,&bot,&threadIdx,&openRequestsMutex]() {
           //Try to record that we're handling this request and indicate that the search is started by this thread
           int expected2 = AnalyzeRequest::STATUS_POPPED;
           //If it was terminated, then stop our search
           if(!request->status.compare_exchange_strong(expected2, threadIdx, std::memory_order_acq_rel)) {
             testAssert(expected2 == AnalyzeRequest::STATUS_TERMINATED);
             bot->stopWithoutWait();
+          }
+          //Apply the focus only now that our thread index is recorded, so that a set_focus action either updated
+          //the fields we read here or saw our thread index and set the focus on the bot itself. See setRequestFocus.
+          {
+            std::lock_guard<std::mutex> lock(openRequestsMutex);
+            bot->setRootFocus(request->focusMoves,request->focusWeights,request->focusProb);
           }
         };
 
@@ -393,7 +484,7 @@ int MainCmds::analysis(const vector<string>& args) {
 
         if(logSearchInfo) {
           ostringstream sout;
-          PlayUtils::printGenmoveLog(sout,bot->getSearch(),nnEval,Board::NULL_LOC,NAN,request->perspective,false);
+          PlayUtils::printGenmoveLog(sout,bot->getSearch(),nnEval,Board::NULL_LOC,NAN,request->perspective,false,logSearchTreeOptions);
           logger.write(sout.str());
         }
 
@@ -471,6 +562,42 @@ int MainCmds::analysis(const vector<string>& args) {
     }
   };
 
+  //Parse an optional focusWeights field, which must be an array of positive numbers parallel to focusMoves.
+  auto parseFocusWeights = [&reportErrorForId](const string& id, const json& dict, size_t numFocusMoves, vector<double>& buf) {
+    const json& weights = dict["focusWeights"];
+    if(!weights.is_array() || weights.size() != numFocusMoves) {
+      reportErrorForId(id, "focusWeights", "Must be an array of positive numbers with the same length as focusMoves");
+      return false;
+    }
+    buf.clear();
+    for(const json& elt : weights) {
+      double weight = 0.0;
+      if(elt.is_number())
+        weight = elt.get<double>();
+      if(!isfinite(weight) || weight <= 0.0) {
+        reportErrorForId(id, "focusWeights", "Must be an array of positive numbers with the same length as focusMoves");
+        return false;
+      }
+      buf.push_back(weight);
+    }
+    return true;
+  };
+
+  //Change the focus of a request. Must be called with openRequestsMutex held, which guarantees that the request is
+  //still open and so any thread index in its status still refers to the bot searching it.
+  //The fields are written before the status is read here, while the analyzing thread stores its thread index into
+  //the status before it reads the fields under the same mutex. So either the thread sees the new fields when it
+  //starts, or we see the thread index and set the focus on its bot directly. Setting the focus on a bot whose search
+  //for this request has just ended is harmless, since the next request resets it.
+  auto setRequestFocus = [&bots](AnalyzeRequest* request, const vector<Loc>& focusMoves, const vector<double>& focusWeights, double focusProb) {
+    request->focusMoves = focusMoves;
+    request->focusWeights = focusWeights;
+    request->focusProb = focusProb;
+    int status = request->status.load(std::memory_order_acquire);
+    if(status >= 0)
+      bots[status]->setRootFocus(focusMoves,focusWeights,focusProb);
+  };
+
   auto requestLoop = [&]() {
     string line;
     json input;
@@ -506,6 +633,31 @@ int MainCmds::analysis(const vector<string>& args) {
       //Special actions
       if(input.find("action") != input.end() && input["action"].is_string()) {
         string action = input["action"].get<string>();
+        auto broadActionKeysIter = broadActionKeys.find(action);
+        if(warnUnusedFields && broadActionKeysIter != broadActionKeys.end()) {
+          const std::set<string>& actionKeys = broadActionKeysIter->second;
+          string typoField;
+          string typoOf;
+          for(auto it = input.begin(); it != input.end() && typoField.empty(); ++it) {
+            if(it.key() == "id" || it.key() == "action" || actionKeys.find(it.key()) != actionKeys.end())
+              continue;
+            for(const string& actionKey: actionKeys) {
+              if(caseInsensitiveEditDistance(it.key(), actionKey) <= 1) {
+                typoField = it.key();
+                typoOf = actionKey;
+                break;
+              }
+            }
+          }
+          if(!typoField.empty()) {
+            reportErrorForId(
+              rbase.id, typoField,
+              "Field looks like a typo of '" + typoOf + "', so the '" + action + "' action was not performed (set warnUnusedFields=false in the config to disable this check)"
+            );
+            continue;
+          }
+        }
+
         if(action == "query_version") {
           input["version"] = Version::getKataGoVersion();
           input["git_hash"] = Version::getGitRevision();
@@ -560,14 +712,11 @@ int MainCmds::analysis(const vector<string>& args) {
           bool hasTurnNumbers = false;
           vector<int> turnNumbers;
           if(input.find("turnNumbers") != input.end()) {
-            try {
-              turnNumbers = input["turnNumbers"].get<vector<int> >();
-              hasTurnNumbers = true;
-            }
-            catch(nlohmann::detail::exception&) {
+            if(!tryParseIntArray(input["turnNumbers"], turnNumbers)) {
               reportErrorForId(rbase.id, "turnNumbers", "If provided, must be an array of integers indicating turns to terminate");
               continue;
             }
+            hasTurnNumbers = true;
           }
 
           {
@@ -585,14 +734,11 @@ int MainCmds::analysis(const vector<string>& args) {
           bool hasTurnNumbers = false;
           vector<int> turnNumbers;
           if(input.find("turnNumbers") != input.end()) {
-            try {
-              turnNumbers = input["turnNumbers"].get<vector<int> >();
-              hasTurnNumbers = true;
-            }
-            catch(nlohmann::detail::exception&) {
+            if(!tryParseIntArray(input["turnNumbers"], turnNumbers)) {
               reportErrorForId(rbase.id, "turnNumbers", "If provided, must be an array of integers indicating turns to terminate");
               continue;
             }
+            hasTurnNumbers = true;
           }
 
           {
@@ -606,8 +752,92 @@ int MainCmds::analysis(const vector<string>& args) {
           }
           pushToWrite(new string(input.dump()));
         }
+        else if(action == "set_focus") {
+          string targetId;
+          if(input.find("targetId") != input.end() && input["targetId"].is_string()) {
+            targetId = input["targetId"].get<string>();
+          }
+          else {
+            reportErrorForId(rbase.id, "targetId", "Requests for a set_focus action must have a string \"targetId\" field");
+            continue;
+          }
+
+          bool hasTurnNumbers = false;
+          vector<int> turnNumbers;
+          if(input.find("turnNumbers") != input.end()) {
+            if(!tryParseIntArray(input["turnNumbers"], turnNumbers)) {
+              reportErrorForId(rbase.id, "turnNumbers", "If provided, must be an array of integers indicating turns to change the focus of");
+              continue;
+            }
+            hasTurnNumbers = true;
+          }
+
+          vector<string> focusMoveStrs;
+          if(input.find("focusMoves") != input.end()) {
+            try {
+              focusMoveStrs = input["focusMoves"].get<vector<string> >();
+            }
+            catch(nlohmann::detail::exception&) {
+              reportErrorForId(rbase.id, "focusMoves", "Must be an array of GTP board vertices");
+              continue;
+            }
+          }
+
+          vector<double> focusWeights(focusMoveStrs.size(), 1.0);
+          if(input.find("focusWeights") != input.end()) {
+            if(!parseFocusWeights(rbase.id, input, focusMoveStrs.size(), focusWeights))
+              continue;
+          }
+
+          double focusProb = DEFAULT_FOCUS_PROB;
+          if(input.find("focusProb") != input.end()) {
+            bool valid = input["focusProb"].is_number();
+            if(valid) {
+              focusProb = input["focusProb"].get<double>();
+              valid = isfinite(focusProb) && focusProb >= 0.0 && focusProb <= 1.0;
+            }
+            if(!valid) {
+              reportErrorForId(rbase.id, "focusProb", "Must be a number from 0.0 to 1.0");
+              continue;
+            }
+          }
+
+          bool failed = false;
+          {
+            std::lock_guard<std::mutex> lock(openRequestsMutex);
+            std::set<int> turnNumbersSet(turnNumbers.begin(),turnNumbers.end());
+            //The board size is only known per request, so parse the moves against each matching request's own board,
+            //and apply the updates only if all of them parse.
+            vector<std::pair<AnalyzeRequest*,vector<Loc> > > updates;
+            for(auto it = openRequests.begin(); it != openRequests.end(); ++it) {
+              AnalyzeRequest* request = it->second;
+              if(request->id != targetId || (hasTurnNumbers && turnNumbersSet.find(request->turnNumber) == turnNumbersSet.end()))
+                continue;
+              vector<Loc> focusMoves;
+              for(const string& s: focusMoveStrs) {
+                Loc loc;
+                if(!Location::tryOfString(s, request->board.x_size, request->board.y_size, loc) || loc == Board::NULL_LOC) {
+                  reportErrorForId(rbase.id, "focusMoves", "Could not parse board location: " + s);
+                  failed = true;
+                  break;
+                }
+                focusMoves.push_back(loc);
+              }
+              if(failed)
+                break;
+              updates.push_back(std::make_pair(request,focusMoves));
+            }
+            if(!failed) {
+              for(size_t i = 0; i<updates.size(); i++)
+                setRequestFocus(updates[i].first, updates[i].second, focusWeights, focusProb);
+            }
+          }
+          if(failed)
+            continue;
+          pushToWrite(new string(input.dump()));
+        }
         else {
-          reportError("'action' field must be 'query_version' or 'query_models' or 'clear_cache' or 'terminate' or 'terminate_all'");
+          reportErrorForId(rbase.id, "action", "'action' field must be 'query_version' or 'query_models' or 'clear_cache' or 'terminate' or 'terminate_all' or 'set_focus'");
         }
 
         continue;
@@ -630,6 +860,9 @@ int MainCmds::analysis(const vector<string>& args) {
       rbase.priority = 0;
       rbase.avoidMoveUntilByLocBlack.clear();
       rbase.avoidMoveUntilByLocWhite.clear();
+      rbase.focusMoves.clear();
+      rbase.focusWeights.clear();
+      rbase.focusProb = DEFAULT_FOCUS_PROB;
 
       auto parseInteger = [&rbase,&reportErrorForId](const json& dict, const char* field, int64_t& buf, int64_t min, int64_t max, const char* errorMessage) {
         try {
@@ -822,10 +1055,7 @@ int MainCmds::analysis(const vector<string>& args) {
       vector<bool> shouldAnalyze(moveHistory.size()+1,false);
       if(input.find("analyzeTurns") != input.end()) {
         vector<int> analyzeTurns;
-        try {
-          analyzeTurns = input["analyzeTurns"].get<vector<int> >();
-        }
-        catch(nlohmann::detail::exception&) {
+        if(!tryParseIntArray(input["analyzeTurns"], analyzeTurns)) {
           reportErrorForId(rbase.id, "analyzeTurns", "Must specify an array of integers indicating turns to analyze");
           continue;
         }
@@ -850,10 +1080,7 @@ int MainCmds::analysis(const vector<string>& args) {
       std::map<int,int64_t> priorities;
       if(input.find("priorities") != input.end()) {
         vector<int64_t> prioritiesVec;
-        try {
-          prioritiesVec = input["priorities"].get<vector<int64_t> >();
-        }
-        catch(nlohmann::detail::exception&) {
+        if(!tryParseIntegerArray(input["priorities"], std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max(), prioritiesVec)) {
           reportErrorForId(rbase.id, "priorities", "Must specify an array of integers indicating priorities");
           continue;
         }
@@ -861,7 +1088,8 @@ int MainCmds::analysis(const vector<string>& args) {
           reportErrorForId(rbase.id, "priorities", "Can only specify when also specifying analyzeTurns");
           continue;
         }
-        vector<int> analyzeTurns = input["analyzeTurns"].get<vector<int> >();
+        vector<int> analyzeTurns;
+        tryParseIntArray(input["analyzeTurns"], analyzeTurns); //Already validated above
         if(prioritiesVec.size() != analyzeTurns.size()) {
           reportErrorForId(rbase.id, "priorities", "Must be of matching length to analyzeTurns");
           continue;
@@ -956,18 +1184,24 @@ int MainCmds::analysis(const vector<string>& args) {
         if(!overrideSettings.empty()) {
           try {
             ConfigParser localCfg(cfg);
-            //Ignore any unused keys in the ORIGINAL config
+            //Ignore any unused keys in the ORIGINAL config, but not the overridden ones, so that overrides of keys
+            //that are only read at startup are reported whether or not the config file also contains them.
             localCfg.markAllKeysUsedWithPrefix("");
-            localCfg.overrideKeys(overrideSettings);
+            localCfg.overrideKeys(overrideSettings,Setup::getMutexKeySets());
+            for(auto it = overrideSettings.begin(); it != overrideSettings.end(); ++it)
+              localCfg.unsetUsedKey(it->first);
+            localCfg.applyAlias("numSearchThreadsPerAnalysisThread", "numSearchThreads");
             loadParams(localCfg, rbase.params, rbase.perspective, defaultPerspective);
             SearchParams::failIfParamsDifferOnUnchangeableParameter(defaultParams,rbase.params);
-            //Soft failure on unused override keys newly present in the config
+            //Soft failure on override keys that the per-query settings do not use
             vector<string> unusedKeys = localCfg.unusedKeys();
             if(unusedKeys.size() > 0) {
-              reportWarningForId(rbase.id, "overrideSettings", string("Unknown config params: ") + Global::concat(unusedKeys,","));
+              reportWarningForId(rbase.id, "overrideSettings", string("Unknown config params, or params that cannot be changed per query: ") + Global::concat(unusedKeys,","));
             }
+            //Only check the query's own humanSLProfile. A profile from the config file was already checked at startup.
+            bool settingHumanSLProfile = overrideSettings.find("humanSLProfile") != overrideSettings.end() && overrideSettings["humanSLProfile"].size() > 0;
             ostringstream out;
-            if(Setup::maybeWarnHumanSLParams(rbase.params,nnEval,humanEval,out,NULL)) {
+            if(settingHumanSLProfile && Setup::maybeWarnHumanSLParams(rbase.params,nnEval,humanEval,out,NULL)) {
               throw StringError(out.str());
             }
           }
@@ -1135,6 +1369,22 @@ int MainCmds::analysis(const vector<string>& args) {
           continue;
       }
 
+      if(input.find("focusMoves") != input.end()) {
+        bool suc = parseBoardLocs(input, "focusMoves", rbase.focusMoves, true);
+        if(!suc)
+          continue;
+      }
+      rbase.focusWeights.assign(rbase.focusMoves.size(), 1.0);
+      if(input.find("focusWeights") != input.end()) {
+        bool suc = parseFocusWeights(rbase.id, input, rbase.focusMoves.size(), rbase.focusWeights);
+        if(!suc)
+          continue;
+      }
+      if(input.find("focusProb") != input.end()) {
+        bool suc = parseDouble(input, "focusProb", rbase.focusProb, 0.0, 1.0, "Must be a number from 0.0 to 1.0");
+        if(!suc)
+          continue;
+      }
 
       Board board(boardXSize,boardYSize);
       for(int i = 0; i<placements.size(); i++) {
@@ -1158,10 +1408,10 @@ int MainCmds::analysis(const vector<string>& args) {
       }
 
       Player nextPla = initialPlayer;
-      //Keep this request's history consistent with the pass-alive computation mode that the search
+      //Keep this request's history consistent with the BoardHistoryModes that the search
       //for this request will resolve to. (The search would re-stamp its own copy anyway, but this keeps
-      //any adjudication done during request setup/replay consistent with it.)
-      BoardHistory hist(board,nextPla,rules,0,Search::resolveAlwaysComputePassAliveUnderSuicideRules(rbase.params, nnEval));
+      //any adjudication done during request setup/replay consistent with them.)
+      BoardHistory hist(board,nextPla,rules,0,Search::resolveHistoryModes(rbase.params, nnEval));
       hist.setAssumeMultipleStartingBlackMovesAreHandicap(assumeMultipleStartingBlackMovesAreHandicap);
 
       if(warnUnusedFields) {
@@ -1206,6 +1456,9 @@ int MainCmds::analysis(const vector<string>& args) {
           newRequest->priority = priority;
           newRequest->avoidMoveUntilByLocBlack = rbase.avoidMoveUntilByLocBlack;
           newRequest->avoidMoveUntilByLocWhite = rbase.avoidMoveUntilByLocWhite;
+          newRequest->focusMoves = rbase.focusMoves;
+          newRequest->focusWeights = rbase.focusWeights;
+          newRequest->focusProb = rbase.focusProb;
           newRequest->status.store(AnalyzeRequest::STATUS_IN_QUEUE,std::memory_order_release);
           newRequests.push_back(newRequest);
         }
@@ -1214,11 +1467,8 @@ int MainCmds::analysis(const vector<string>& args) {
 
         Player movePla = moveHistory[turnNumber].pla;
         Loc moveLoc = moveHistory[turnNumber].loc;
-        if(movePla != nextPla) {
-          board.clearSimpleKoLoc();
-          hist.clear(board,movePla,rules,hist.encorePhase);
-          hist.setAssumeMultipleStartingBlackMovesAreHandicap(assumeMultipleStartingBlackMovesAreHandicap);
-        }
+        if(movePla != nextPla)
+          hist.restartWithPlayerToMove(board,movePla);
 
         bool suc = hist.makeBoardMoveTolerant(board,moveLoc,movePla,preventEncore);
         if(!suc) {

@@ -3,6 +3,7 @@ package com.chuishui.katago.ai.provider.gemini
 import com.chuishui.katago.ai.model.AiCapabilities
 import com.chuishui.katago.ai.model.AiRequest
 import com.chuishui.katago.ai.model.AiResponse
+import com.chuishui.katago.ai.model.AiToolCall
 import com.chuishui.katago.ai.model.ResponseFormat
 import com.chuishui.katago.ai.provider.AiException
 import com.chuishui.katago.ai.provider.AiHttpClient
@@ -21,12 +22,12 @@ class GeminiProvider(
     private val apiKey: String,
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val defaultModel: String = DEFAULT_MODEL,
-    override val capabilities: AiCapabilities = AiCapabilities(supportsVision = true),
+    override val capabilities: AiCapabilities = AiCapabilities(supportsVision = true, supportsToolCalling = true),
     private val httpClient: AiHttpClient = HttpUrlConnectionClient(),
+    override val id: String = "google",
+    override val name: String = "Google Gemini",
 ) : AiProvider {
 
-    override val id: String = "google"
-    override val name: String = "Google Gemini"
     override val health: ProviderHealth = ProviderHealth()
 
     companion object {
@@ -46,11 +47,65 @@ class GeminiProvider(
                 JSONObject().put("parts", JSONArray().put(JSONObject().put("text", request.systemPrompt))),
             )
         }
-        val contents = JSONArray().put(
-            JSONObject().put(
-                "parts",
-                JSONArray().put(JSONObject().put("text", request.userPrompt)),
-            )
+        val contents = JSONArray()
+        var index = 0
+        while (index < request.history.size) {
+            val turn = request.history[index]
+            when {
+                turn.role == "tool" -> {
+                    val parts = JSONArray()
+                    while (index < request.history.size && request.history[index].role == "tool") {
+                        val result = request.history[index]
+                        val response = try {
+                            JSONObject(result.content)
+                        } catch (_: Exception) {
+                            JSONObject().put("result", result.content)
+                        }
+                        parts.put(
+                            JSONObject().put(
+                                "functionResponse",
+                                JSONObject()
+                                    .put("name", result.toolName ?: "")
+                                    .put("response", response),
+                            ),
+                        )
+                        index++
+                    }
+                    contents.put(JSONObject().put("role", "user").put("parts", parts))
+                }
+                turn.toolCalls.isNotEmpty() -> {
+                    val parts = JSONArray()
+                    if (turn.content.isNotBlank()) parts.put(JSONObject().put("text", turn.content))
+                    turn.toolCalls.forEach { call ->
+                        val args = try {
+                            JSONObject(call.arguments.ifBlank { "{}" })
+                        } catch (_: Exception) {
+                            JSONObject()
+                        }
+                        parts.put(
+                            JSONObject().put(
+                                "functionCall",
+                                JSONObject().put("name", call.name).put("args", args),
+                            ),
+                        )
+                    }
+                    contents.put(JSONObject().put("role", "model").put("parts", parts))
+                    index++
+                }
+                turn.content.isNotBlank() -> {
+                    val role = if (turn.role == "assistant") "model" else "user"
+                    contents.put(
+                        JSONObject().put("role", role)
+                            .put("parts", JSONArray().put(JSONObject().put("text", turn.content))),
+                    )
+                    index++
+                }
+                else -> index++
+            }
+        }
+        contents.put(
+            JSONObject().put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", request.userPrompt))),
         )
         root.put("contents", contents)
         val genConfig = JSONObject()
@@ -60,7 +115,47 @@ class GeminiProvider(
             genConfig.put("responseMimeType", "application/json")
         }
         root.put("generationConfig", genConfig)
+        if (request.tools.isNotEmpty()) {
+            val declarations = JSONArray()
+            request.tools.forEach { tool ->
+                declarations.put(
+                    JSONObject()
+                        .put("name", tool.name)
+                        .put("description", tool.description)
+                        .put("parameters", geminiSchema(tool.parameters)),
+                )
+            }
+            root.put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
+            val mode = when (request.toolChoice) {
+                "none" -> "NONE"
+                "any", "required" -> "ANY"
+                "auto" -> "AUTO"
+                else -> null
+            }
+            if (mode != null) {
+                root.put(
+                    "toolConfig",
+                    JSONObject().put("functionCallingConfig", JSONObject().put("mode", mode)),
+                )
+            }
+        }
         return root.toString()
+    }
+
+    /** Gemini's Schema enum uses upper-case type names; convert our JSON Schema recursively. */
+    private fun geminiSchema(source: JSONObject): JSONObject {
+        val out = JSONObject()
+        source.optString("type").takeIf { it.isNotBlank() }?.let { out.put("type", it.uppercase()) }
+        source.optString("description").takeIf { it.isNotBlank() }?.let { out.put("description", it) }
+        source.optJSONObject("properties")?.let { props ->
+            val mapped = JSONObject()
+            props.keys().forEach { key ->
+                props.optJSONObject(key)?.let { mapped.put(key, geminiSchema(it)) }
+            }
+            out.put("properties", mapped)
+        }
+        source.optJSONArray("required")?.let { out.put("required", it) }
+        return out
     }
 
     override suspend fun chat(request: AiRequest): AiResponse {
@@ -79,14 +174,37 @@ class GeminiProvider(
         if (http.statusCode !in 200..299) throw httpError(http)
         val response = try {
             val root = JSONObject(http.body)
-            val text = root.optJSONArray("candidates")
+            val parts = root.optJSONArray("candidates")
                 ?.optJSONObject(0)
                 ?.optJSONObject("content")
                 ?.optJSONArray("parts")
-                ?.optJSONObject(0)
-                ?.optString("text", "")
-                ?.trim() ?: ""
-            if (text.isEmpty()) throw AiException.ParseError("$id: empty content")
+            val toolCalls = mutableListOf<AiToolCall>()
+            val text = buildString {
+                if (parts != null) {
+                    for (i in 0 until parts.length()) {
+                        val part = parts.optJSONObject(i) ?: continue
+                        val call = part.optJSONObject("functionCall")
+                        if (call != null) {
+                            val name = call.optString("name", "")
+                            if (name.isNotBlank()) {
+                                val args = when (val raw = call.opt("args")) {
+                                    is JSONObject -> raw.toString()
+                                    is String -> raw.ifBlank { "{}" }
+                                    else -> "{}"
+                                }
+                                toolCalls += AiToolCall(
+                                    id = call.optString("id", "").ifBlank { "call_${toolCalls.size}" },
+                                    name = name,
+                                    arguments = args,
+                                )
+                            }
+                        } else {
+                            append(part.optString("text", ""))
+                        }
+                    }
+                }
+            }.trim()
+            if (text.isEmpty() && toolCalls.isEmpty()) throw AiException.ParseError("$id: empty content")
             val meta = root.optJSONObject("usageMetadata")
             val input = meta?.optInt("promptTokenCount", -1)?.takeIf { it >= 0 }
             val output = meta?.optInt("candidatesTokenCount", -1)?.takeIf { it >= 0 }
@@ -102,6 +220,7 @@ class GeminiProvider(
                 finishReason = root.optJSONArray("candidates")
                     ?.optJSONObject(0)
                     ?.optString("finishReason", null),
+                toolCalls = toolCalls,
             )
         } catch (e: AiException) {
             throw e

@@ -3,7 +3,6 @@ package com.chuishui.katago.config
 import android.content.Context
 import android.util.Base64
 import com.chuishui.katago.ai.AiContainer
-import com.chuishui.katago.ai.ProviderFactory
 import com.chuishui.katago.ai.config.AiGlobalSettings
 import com.chuishui.katago.ai.config.AiProviderConfig
 import org.json.JSONObject
@@ -53,11 +52,13 @@ object ConfigExport {
         }
 
         val providers = JSONObject()
-        ProviderFactory.KNOWN_PROVIDER_IDS.forEach { id ->
+        aiStore.providerIds().forEach { id ->
             val c = aiStore.config(id)
             providers.put(
                 id,
                 JSONObject()
+                    .put("name", c.displayName)
+                    .put("protocol", c.protocol)
                     .put("enabled", c.enabled)
                     .put("apiKey", c.apiKey)
                     .put("baseUrl", c.baseUrl)
@@ -75,7 +76,6 @@ object ConfigExport {
             .put("autoAnalysisMode", g.autoAnalysisMode.ordinal)
             .put("preferredProvider", g.preferredProviderId)
             .put("allowFallback", g.allowFallback)
-            .put("offlineOnly", g.offlineOnly)
             .put("thresholdLow", g.autoThresholdLow)
             .put("thresholdHigh", g.autoThresholdHigh)
             .put("showCommentary", g.showCommentary)
@@ -118,15 +118,26 @@ object ConfigExport {
         edit.apply()
 
         root.optJSONObject("aiProviders")?.let { providers ->
+            // Configuration archives replace the provider list.
+            aiStore.providerIds().forEach { aiStore.removeConfig(it) }
             providers.keys().forEach { id ->
                 val p = providers.getJSONObject(id)
+                val protocol = p.optString("protocol", "").ifBlank {
+                    when (id) {
+                        "anthropic" -> AiProviderConfig.PROTOCOL_ANTHROPIC
+                        "google" -> AiProviderConfig.PROTOCOL_GEMINI
+                        else -> AiProviderConfig.PROTOCOL_OPENAI
+                    }
+                }
                 val c = AiProviderConfig(
                     id = id,
+                    displayName = p.optString("name", "").ifBlank { id },
+                    protocol = protocol,
                     enabled = p.optBoolean("enabled", false),
                     apiKey = p.optString("apiKey", ""),
                     baseUrl = p.optString("baseUrl", ""),
                     model = p.optString("model", ""),
-                    maxTokens = p.optInt("maxTokens", 256),
+                    maxTokens = p.optInt("maxTokens", AiProviderConfig.DEFAULT_MAX_TOKENS),
                     temperature = p.optDouble("temperature", 0.2),
                     priority = p.optInt("priority", 100),
                     enabledForAutoAnalysis = p.optBoolean("autoAnalysis", true),
@@ -142,9 +153,10 @@ object ConfigExport {
             aiStore.saveGlobalSettings(
                 AiGlobalSettings(
                     autoAnalysisMode = mode,
-                    preferredProviderId = g.optString("preferredProvider", "auto"),
+                    preferredProviderId = g.optString("preferredProvider", "auto").let { id ->
+                        if (id == "auto" || aiStore.providerIds().contains(id)) id else "auto"
+                    },
                     allowFallback = g.optBoolean("allowFallback", true),
-                    offlineOnly = g.optBoolean("offlineOnly", false),
                     autoThresholdLow = g.optDouble("thresholdLow", 5.0).toFloat(),
                     autoThresholdHigh = g.optDouble("thresholdHigh", 10.0).toFloat(),
                     showCommentary = g.optBoolean("showCommentary", true),

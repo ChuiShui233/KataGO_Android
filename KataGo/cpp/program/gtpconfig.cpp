@@ -2,6 +2,8 @@
 
 #include "../core/test.h"
 
+#include <sstream>
+
 using namespace std;
 
 static const string gtpBasePart1 = R"%%(
@@ -106,8 +108,8 @@ $$FRIENDLY_PASS_OK
 # Resignation
 # ------------------------------
 
-# Resignation occurs if for at least resignConsecTurns in a row, the
-# winLossUtility (on a [-1,1] scale) is below resignThreshold.
+# Resignation occurs if the winLossUtility (on a [-1,1] scale) is below
+# resignThreshold for at least resignConsecTurns of KataGo's own turns in a row.
 allowResignation = true
 resignThreshold = -0.90
 resignConsecTurns = 3
@@ -175,6 +177,8 @@ resignConsecTurns = 3
 # cleanup. For example, if you are testing it against itself, or against
 # another bot that has precisely implemented the rules documented at
 # https://lightvector.github.io/KataGo/rules.html
+# During cleanup, a pass for ko can be represented as either a move on the empty
+# point that would make the ko capture, or on top of the stone it would capture.
 # preventCleanupPhase = true
 
 # ------------------------------
@@ -265,7 +269,10 @@ searchFactorWhenWinningThreshold = 0.95
 # Maximum number of positions to send to a single GPU at once. The default
 # value is roughly equal to numSearchThreads, but can be specified manually
 # if running out of memory, or using multiple GPUs that expect to share work.
-# nnMaxBatchSize = <integer>
+# Tuning may have specified a value here if it measured it to be faster.
+# If you later change numSearchThreads yourself, and this has been set to a
+# specific value, adjust this proportionally and/or consider benchmarking.
+$$NN_MAX_BATCH_SIZE
 
 # Controls the neural network cache size, which is the primary RAM/memory use.
 # KataGo will cache up to (2 ** nnCacheSizePowerOfTwo) many neural net
@@ -420,7 +427,7 @@ $$MULTIPLE_GPUS
 # (only on startup, will not reload unless engine is restarted)
 # avoidSgfPatternDirs = path/to/directory/with/sgfs/
 # You can also surround the file path in double quotes if the file path contains trailing spaces or hash signs.
-# Within double quotes, backslashes are escape characters.
+# Within double quotes, write \" for a double quote and \\ for a backslash.
 # avoidSgfPatternDirs = "path/to/directory/with/sgfs/"
 
 # Penalize this much utility per matching move.
@@ -458,6 +465,17 @@ $$MULTIPLE_GPUS
 
 )%%";
 
+//The shortest decimal form of x that reads back as exactly x, so that values written to the config are not rounded.
+static string doubleToExactString(double x) {
+  for(int precision = 6; precision < 17; precision++) {
+    ostringstream out;
+    out.precision(precision);
+    out << x;
+    if(Global::stringToDouble(out.str()) == x)
+      return out.str();
+  }
+  return Global::doubleToStringHighPrecision(x);
+}
 
 string GTPConfig::makeConfig(
   const Rules& rules,
@@ -466,10 +484,13 @@ string GTPConfig::makeConfig(
   double maxTime,
   double maxPonderTime,
   const std::vector<int>& deviceIdxs,
+  int serverThreadsPerDevice,
+  int nnMaxBatchSize,
   int nnCacheSizePowerOfTwo,
   int nnMutexPoolSizePowerOfTwo,
   int numSearchThreads
 ) {
+  testAssert(serverThreadsPerDevice >= 1);
   string config = gtpBasePart1 + gtpBasePart2;
   auto replace = [&](const string& key, const string& replacement) {
     size_t pos = config.find(key);
@@ -510,34 +531,52 @@ string GTPConfig::makeConfig(
   else                               replace("$$MAX_VISITS", "# maxVisits = 500");
   if(maxPlayouts < ((int64_t)1 << 50)) replace("$$MAX_PLAYOUTS", "maxPlayouts = " + Global::int64ToString(maxPlayouts));
   else                                 replace("$$MAX_PLAYOUTS", "# maxPlayouts = 300");
-  if(maxTime < 1e20)                   replace("$$MAX_TIME", "maxTime = " + Global::doubleToString(maxTime));
+  if(maxTime < 1e20)                   replace("$$MAX_TIME", "maxTime = " + doubleToExactString(maxTime));
   else                                 replace("$$MAX_TIME", "# maxTime = 10.0");
 
   if(maxPonderTime <= 0)               replace("$$PONDERING", "ponderingEnabled = false\n# maxTimePondering = 60.0");
-  else if(maxPonderTime < 1e20)        replace("$$PONDERING", "ponderingEnabled = true\nmaxTimePondering = " + Global::doubleToString(maxPonderTime));
+  else if(maxPonderTime < 1e20)        replace("$$PONDERING", "ponderingEnabled = true\nmaxTimePondering = " + doubleToExactString(maxPonderTime));
   else                                 replace("$$PONDERING", "ponderingEnabled = true\n# maxTimePondering = 60.0");
 
   replace("$$NUM_SEARCH_THREADS", Global::intToString(numSearchThreads));
   replace("$$NN_CACHE_SIZE_POWER_OF_TWO", Global::intToString(nnCacheSizePowerOfTwo));
   replace("$$NN_MUTEX_POOL_SIZE_POWER_OF_TWO", Global::intToString(nnMutexPoolSizePowerOfTwo));
 
+  if(nnMaxBatchSize > 0)
+    replace("$$NN_MAX_BATCH_SIZE", "nnMaxBatchSize = " + Global::intToString(nnMaxBatchSize));
+  else
+    replace("$$NN_MAX_BATCH_SIZE", "# nnMaxBatchSize = <integer>");
+
   if(deviceIdxs.size() <= 0) {
-    replace("$$MULTIPLE_GPUS", "");
+    if(serverThreadsPerDevice > 1)
+      replace("$$MULTIPLE_GPUS", "numNNServerThreadsPerModel = " + Global::intToString(serverThreadsPerDevice) + "\n");
+    else
+      replace("$$MULTIPLE_GPUS", "");
   }
   else {
     string replacement = "";
-    replacement += "numNNServerThreadsPerModel = " + Global::uint64ToString(deviceIdxs.size()) + "\n";
+    replacement += "numNNServerThreadsPerModel = " + Global::uint64ToString(deviceIdxs.size() * serverThreadsPerDevice) + "\n";
 
+    int threadIdx = 0;
     for(int i = 0; i<deviceIdxs.size(); i++) {
+      for(int j = 0; j<serverThreadsPerDevice; j++) {
 #ifdef USE_CUDA_BACKEND
-      replacement += "cudaDeviceToUseThread" + Global::intToString(i) + " = " + Global::intToString(deviceIdxs[i]) + "\n";
+        replacement += "cudaDeviceToUseThread" + Global::intToString(threadIdx) + " = " + Global::intToString(deviceIdxs[i]) + "\n";
 #endif
 #ifdef USE_TENSORRT_BACKEND
-      replacement += "trtDeviceToUseThread" + Global::intToString(i) + " = " + Global::intToString(deviceIdxs[i]) + "\n";
+        replacement += "trtDeviceToUseThread" + Global::intToString(threadIdx) + " = " + Global::intToString(deviceIdxs[i]) + "\n";
 #endif
 #ifdef USE_OPENCL_BACKEND
-      replacement += "openclDeviceToUseThread" + Global::intToString(i) + " = " + Global::intToString(deviceIdxs[i]) + "\n";
+        replacement += "openclDeviceToUseThread" + Global::intToString(threadIdx) + " = " + Global::intToString(deviceIdxs[i]) + "\n";
 #endif
+#ifdef USE_ONNX_BACKEND
+        replacement += "onnxDeviceToUseThread" + Global::intToString(threadIdx) + " = " + Global::intToString(deviceIdxs[i]) + "\n";
+#endif
+#ifdef USE_ROCM_BACKEND
+        replacement += "rocmDeviceToUseThread" + Global::intToString(threadIdx) + " = " + Global::intToString(deviceIdxs[i]) + "\n";
+#endif
+        threadIdx += 1;
+      }
     }
     replace("$$MULTIPLE_GPUS", replacement);
   }

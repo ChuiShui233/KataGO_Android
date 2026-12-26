@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_delete_provider_confirm_title">删除提供商？</string>
+    <string name="ai_delete_provider_confirm_message">确定要删除提供商「%1$s」吗？其 API Key 和配置将同时移除。</string>
+    <string name="ai_delete_provider_confirm_primary">删除提供商</string>
+    <string name="ai_delete_provider_confirm_close">取消</string>
+</resources>

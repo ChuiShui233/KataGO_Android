@@ -1,0 +1,6 @@
+<resources>
+    <string name="new_game_confirm_title">開始新對局？</string>
+    <string name="new_game_confirm_message">目前對局將結束，如需保留請先儲存。</string>
+    <string name="new_game_confirm_primary">開始新對局</string>
+    <string name="new_game_confirm_close">取消</string>
+</resources>

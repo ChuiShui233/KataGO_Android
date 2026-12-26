@@ -1,0 +1,21 @@
+<resources>
+    <string name="search_status_inline">%1$s · %2$d Kandidaten · %3$s Besuche</string>
+    <string name="undo_confirm_title">Zug zurücknehmen?</string>
+    <string name="undo_confirm_message">Die letzten beiden Züge werden zurückgenommen und ihre Analyse gelöscht.</string>
+    <string name="undo_confirm_dont_ask">In dieser Partie nicht mehr fragen</string>
+    <string name="pass_confirm_title">Passen?</string>
+    <string name="pass_confirm_message">Beim Passen geht der Zug an den Gegner. Zwei aufeinanderfolgende Pässe beenden die Partie.</string>
+    <string name="auto_save_label">Automatisch speichern</string>
+    <string name="auto_save_hint">Während einer Partie werden im gewählten Abstand automatisch Wiederherstellungspunkte gespeichert. Manuelle Speicherungen bleiben separat erhalten.</string>
+    <string name="auto_save_interval_label">Speicherintervall</string>
+    <string name="auto_save_interval_hint">Wie viele Züge zwischen automatischen Wiederherstellungspunkten liegen (1–20; 1 speichert nach jedem Zug).</string>
+    <plurals name="auto_save_interval_value">
+        <item quantity="one">Nach %1$d Zug</item>
+        <item quantity="other">Nach %1$d Zügen</item>
+    </plurals>
+    <string name="manual_saves_count">Manuell (%1$d)</string>
+    <string name="auto_saves_count">Automatisch (%1$d)</string>
+    <string name="no_auto_saves">Noch keine automatischen Speicherungen</string>
+    <string name="board_animations_label">Brett-Animationen</string>
+    <string name="board_animations_hint">Steinplatzierungen und Suchhinweise animieren. Ausgeschaltet erscheinen Steine sofort und der Zug wird sofort an die Engine übergeben.</string>
+</resources>

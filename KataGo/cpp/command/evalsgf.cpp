@@ -148,6 +148,10 @@ int MainCmds::evalsgf(const vector<string>& args) {
     rawNN = rawNNArg.getValue();
     dumpNpzInputTo = dumpNpzInputToArg.getValue();
 
+    if(!isnan(overrideKomi) && !Rules::komiIsIntOrHalfInt(overrideKomi)) {
+      cerr << "Error: -override-komi must be an integer or half-integer" << endl;
+      return 1;
+    }
     if(printBranch.length() > 0 && print.length() > 0) {
       cerr << "Error: -print-branch and -print both specified" << endl;
       return 1;
@@ -185,10 +189,12 @@ int MainCmds::evalsgf(const vector<string>& args) {
   BoardHistory hist;
 
   //Set for real after the neural net is loaded, from the params and the model's declaration.
-  bool alwaysComputePassAliveUnderSuicideRules = false;
-  auto setUpBoardUsingRules = [&board,&nextPla,&hist,overrideKomi,&sgf,&extraMoves,&alwaysComputePassAliveUnderSuicideRules](const Rules& initialRules, int moveNum) {
+  BoardHistoryModes historyModes;
+  auto setUpBoardUsingRules = [&board,&nextPla,&hist,overrideKomi,&sgf,&extraMoves,&historyModes](const Rules& initialRules, int moveNum) {
     //Set up before replaying moves so any adjudication during replay is consistent with the searches.
-    sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist, alwaysComputePassAliveUnderSuicideRules);
+    //Moves are replayed below without preventing cleanup phases, so also start in any recorded cleanup phase.
+    const bool useBeganInEncorePhase = true;
+    sgf->setupInitialBoardAndHist(initialRules, board, nextPla, hist, historyModes, useBeganInEncorePhase);
     vector<Move>& moves = sgf->moves;
 
     if(!isnan(overrideKomi)) {
@@ -271,26 +277,25 @@ int MainCmds::evalsgf(const vector<string>& args) {
   {
     Setup::initializeSession(cfg);
     int expectedConcurrentEvals = params.numThreads;
-    int defaultMaxBatchSize = std::max(8,((params.numThreads+3)/4)*4);
     bool defaultRequireExactNNLen = true;
     bool disableFP16 = false;
     string expectedSha256 = "";
     nnEval = Setup::initializeNNEvaluator(
       modelFile,modelFile,expectedSha256,cfg,logger,seedRand,expectedConcurrentEvals,
-      board.x_size,board.y_size,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+      board.x_size,board.y_size,Setup::MaxBatchSizeRequest::fromConcurrency(),defaultRequireExactNNLen,disableFP16,
       Setup::SETUP_FOR_GTP
     );
     if(humanModelFile != "") {
       humanEval = Setup::initializeNNEvaluator(
         humanModelFile,humanModelFile,expectedSha256,cfg,logger,seedRand,expectedConcurrentEvals,
-        board.x_size,board.y_size,defaultMaxBatchSize,defaultRequireExactNNLen,disableFP16,
+        board.x_size,board.y_size,Setup::MaxBatchSizeRequest::fromConcurrency(),defaultRequireExactNNLen,disableFP16,
         Setup::SETUP_FOR_GTP
       );
     }
   }
   logger.write("Loaded neural net");
 
-  alwaysComputePassAliveUnderSuicideRules = Search::resolveAlwaysComputePassAliveUnderSuicideRules(params, nnEval);
+  historyModes = Search::resolveHistoryModes(params, nnEval);
 
   {
     bool rulesWereSupported;
@@ -360,9 +365,11 @@ int MainCmds::evalsgf(const vector<string>& args) {
     //   continue;
     // }
 
-    //Check for unused config keys
-    cfg.warnUnusedKeys(cerr,&logger);
-    Setup::maybeWarnHumanSLParams(params,nnEval,NULL,cerr,&logger);
+    //Check for unused config keys, once
+    if(moveNum == moveNumStart) {
+      cfg.warnUnusedKeys(cerr,&logger);
+      Setup::maybeWarnHumanSLParams(params,nnEval,NULL,cerr,&logger);
+    }
 
     if(rawNN) {
       NNResultBuf buf;
@@ -382,6 +389,8 @@ int MainCmds::evalsgf(const vector<string>& args) {
         MiscNNInputParams humanNNInputParams = nnInputParams;
         humanNNInputParams.passAliveSuicideRulesOverride =
           Search::resolveAlwaysComputePassAliveUnderSuicideRules(params, humanEval) ? 1 : 0;
+        humanNNInputParams.excludeTerritoryAdjAtariOverride =
+          Search::resolveExcludeTerritoryAdjacentToAtari(params, humanEval) ? 1 : 0;
         humanEval->evaluate(board,hist,nextPla,humanNNInputParams,buf,skipCache,includeOwnerMap);
         buf.result->debugPrint(cout,board);
       }
@@ -402,6 +411,10 @@ int MainCmds::evalsgf(const vector<string>& args) {
         avoidMoveUntilByLoc[loc] = 1;
       bot->setAvoidMoveUntilByLoc(avoidMoveUntilByLoc,avoidMoveUntilByLoc);
     }
+
+    //Tree-averaged ownership is only accumulated if requested before the search runs.
+    if(printJson && printOwnership)
+      bot->setAlwaysIncludeOwnerMap(true);
 
     //Print initial state----------------------------------------------------------------
     const Search* search = bot->getSearchStopAndWait();
@@ -429,7 +442,7 @@ int MainCmds::evalsgf(const vector<string>& args) {
 
     sout << "\n";
     logger.write(sout.str());
-    sout.clear();
+    sout.str("");
 
     //Search!----------------------------------------------------------------
 
@@ -552,22 +565,25 @@ int MainCmds::evalsgf(const vector<string>& args) {
       if(nnOutput != NULL) {
         const float* policyProbs = nnOutput->getPolicyProbsMaybeNoised();
         double alphaDistr[NNPos::MAX_NN_POLICY_SIZE];
-        int policySize = nnOutput->nnXLen * nnOutput->nnYLen;
+        int policySize = NNPos::getPolicySize(nnOutput->nnXLen, nnOutput->nnYLen);
+        //Only fills entries for legal moves, the ones with nonnegative policy.
         Search::computeDirichletAlphaDistribution(policySize, policyProbs, alphaDistr);
         cout << "Dirichlet alphas with 10.83 total concentration: " << endl;
         for(int y = 0; y<board.y_size; y++) {
           for(int x = 0; x<board.x_size; x++) {
             int pos = NNPos::xyToPos(x,y,nnOutput->nnXLen);
-            double alpha = alphaDistr[pos];
-            if(alpha < 0)
+            if(policyProbs[pos] < 0)
               cout << "  -  " << " ";
             else
-              cout << Global::strprintf("%5.4f",alpha * 10.83) << " ";
+              cout << Global::strprintf("%5.4f",alphaDistr[pos] * 10.83) << " ";
           }
           cout << endl;
         }
-        double alpha = alphaDistr[NNPos::locToPos(Board::PASS_LOC,board.x_size,nnOutput->nnXLen,nnOutput->nnYLen)];
-        cout << "Pass " << Global::strprintf("%5.2f",alpha * 10.83) << endl;
+        int passPos = NNPos::locToPos(Board::PASS_LOC,board.x_size,nnOutput->nnXLen,nnOutput->nnYLen);
+        if(policyProbs[passPos] < 0)
+          cout << "Pass -" << endl;
+        else
+          cout << "Pass " << Global::strprintf("%5.2f",alphaDistr[passPos] * 10.83) << endl;
       }
     }
 
@@ -587,7 +603,7 @@ int MainCmds::evalsgf(const vector<string>& args) {
       sout << endl;
 
       sout << "Komi: " << copyHist.rules.komi << endl;
-      sout << "WBonus: " << copyHist.whiteBonusScore << endl;
+      sout << "WBonus: " << copyHist.scoringState.whiteBonusScore << endl;
       sout << "Final: "; WriteSgf::printGameResult(sout, copyHist); sout << endl;
     }
 
@@ -610,22 +626,13 @@ int MainCmds::evalsgf(const vector<string>& args) {
     search->printTree(sout, search->rootNode, options, perspective);
     logger.write(sout.str());
 
-    if(printLead) {
-      BoardHistory hist2(hist);
-      double lead = PlayUtils::computeLead(
-        bot->getSearchStopAndWait(), NULL, board, hist2, nextPla,
-        20, OtherGameProperties()
-      );
-      cout << "LEAD: " << lead << endl;
-    }
-
     if(printGraph) {
       std::reverse(nodes.begin(),nodes.end());
       std::map<SearchNode*,size_t> idxOfNode;
       for(size_t nodeIdx = 0; nodeIdx<nodes.size(); nodeIdx++)
         idxOfNode[nodes[nodeIdx]] = nodeIdx;
 
-      for(int nodeIdx = 0; nodeIdx<nodes.size(); nodeIdx++) {
+      for(size_t nodeIdx = 0; nodeIdx<nodes.size(); nodeIdx++) {
         SearchNode& node = *(nodes[nodeIdx]);
         SearchNodeChildrenReference children = node.getChildren();
         int childrenCapacity = children.getCapacity();
@@ -668,6 +675,17 @@ int MainCmds::evalsgf(const vector<string>& args) {
       }
     }
 
+    //Must come after everything that reads the search tree - computeLead reuses this same search
+    //object and clears the tree, invalidating "nodes" and search->rootNode.
+    if(printLead) {
+      BoardHistory hist2(hist);
+      double lead = PlayUtils::computeLead(
+        bot->getSearchStopAndWait(), NULL, board, hist2, nextPla,
+        20, OtherGameProperties()
+      );
+      cout << "LEAD: " << lead << endl;
+    }
+
     if(dumpNpzInputTo != "") {
       bool inputsUseNHWC = false;
       int nnXLen = nnEval->getNNXLen();
@@ -676,7 +694,8 @@ int MainCmds::evalsgf(const vector<string>& args) {
       int numSpatialFeatures = NNModelVersion::getNumSpatialFeatures(modelVersion);
       int numGlobalFeatures = NNModelVersion::getNumGlobalFeatures(modelVersion);
 
-      NumpyBuffer<float> binaryInputNCHW(std::vector<int64_t>({1,numSpatialFeatures,nnXLen,nnYLen}));
+      //fillRowV7 writes each NCHW channel in row-major board order, y*nnXLen+x.
+      NumpyBuffer<float> binaryInputNCHW(std::vector<int64_t>({1,numSpatialFeatures,nnYLen,nnXLen}));
       NumpyBuffer<float> globalInputNC(std::vector<int64_t>({1,numGlobalFeatures}));
 
       MiscNNInputParams nnInputParams;

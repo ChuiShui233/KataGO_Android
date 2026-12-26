@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cstddef>
+
 #include "cl_headers.hpp"
 #include "icd.hpp"
 #include "image_format.hpp"
@@ -24,6 +26,7 @@
 #include "queue.hpp"
 #include "semaphore.hpp"
 #include "tracing.hpp"
+#include "utils.hpp"
 
 #define LOG_API_CALL(fmt, ...)                                                 \
     cvk_debug_group_fn(loggroup::api, fmt, __VA_ARGS__)
@@ -128,6 +131,57 @@ bool is_same_context(cl_command_queue queue, cl_uint num_semas,
     }
 
     return true;
+}
+
+bool regions_overlap_1d(size_t src_offset, size_t dst_offset, size_t size) {
+    if (size == 0) {
+        return false;
+    }
+    if (src_offset <= dst_offset) {
+        return dst_offset - src_offset < size;
+    }
+    return src_offset - dst_offset < size;
+}
+
+bool image_regions_overlap(const cvk_image* src_image,
+                           const cvk_image* dst_image, const size_t* src_origin,
+                           const size_t* dst_origin, const size_t* region) {
+    if (src_image == dst_image) {
+        if (!regions_overlap_1d(src_origin[0], dst_origin[0], region[0])) {
+            return false;
+        }
+        switch (src_image->type()) {
+        case CL_MEM_OBJECT_IMAGE1D:
+        case CL_MEM_OBJECT_IMAGE1D_BUFFER:
+            return true;
+        case CL_MEM_OBJECT_IMAGE2D:
+        case CL_MEM_OBJECT_IMAGE1D_ARRAY:
+            return regions_overlap_1d(src_origin[1], dst_origin[1], region[1]);
+        case CL_MEM_OBJECT_IMAGE3D:
+        case CL_MEM_OBJECT_IMAGE2D_ARRAY:
+            return regions_overlap_1d(src_origin[1], dst_origin[1],
+                                      region[1]) &&
+                   regions_overlap_1d(src_origin[2], dst_origin[2], region[2]);
+        default:
+            CVK_ASSERT(false && "Unexpected image type");
+            return false;
+        }
+    }
+
+    if (src_image->is_backed_by_buffer_view() &&
+        dst_image->is_backed_by_buffer_view()) {
+        auto src_buf = static_cast<const cvk_buffer*>(src_image->buffer());
+        auto dst_buf = static_cast<const cvk_buffer*>(dst_image->buffer());
+        if (src_buf->vulkan_buffer() == dst_buf->vulkan_buffer()) {
+            size_t elem_size = src_image->element_size();
+            return regions_overlap_1d(
+                src_buf->vulkan_buffer_offset() + src_origin[0] * elem_size,
+                dst_buf->vulkan_buffer_offset() + dst_origin[0] * elem_size,
+                region[0] * elem_size);
+        }
+    }
+
+    return false;
 }
 
 bool is_valid_device_type(cl_device_type type) {
@@ -438,6 +492,7 @@ cl_int CLVK_API_CALL clGetDeviceInfo(cl_device_id dev,
     cl_device_integer_dot_product_capabilities_khr val_int_dot_product;
     cl_device_integer_dot_product_acceleration_properties_khr
         val_int_dot_product_props;
+    cl_device_fp_atomic_capabilities_ext val_fp_atomic_capabilities;
     std::vector<size_t> val_subgroup_sizes;
 
     auto device = icd_downcast(dev);
@@ -806,6 +861,10 @@ cl_int CLVK_API_CALL clGetDeviceInfo(cl_device_id dev,
         size_ret = sizeof(val_svmcaps);
         break;
     case CL_DEVICE_SUB_GROUP_INDEPENDENT_FORWARD_PROGRESS:
+        val_bool = device->supports_subgroup_ifp() ? CL_TRUE : CL_FALSE;
+        copy_ptr = &val_bool;
+        size_ret = sizeof(val_bool);
+        break;
     case CL_DEVICE_PIPE_SUPPORT:
     case CL_DEVICE_WORK_GROUP_COLLECTIVE_FUNCTIONS_SUPPORT:
         val_bool = CL_FALSE;
@@ -937,6 +996,21 @@ cl_int CLVK_API_CALL clGetDeviceInfo(cl_device_id dev,
             device->dot_product_4x8bit_packed_properties();
         copy_ptr = &val_int_dot_product_props;
         size_ret = sizeof(val_int_dot_product_props);
+        break;
+    case CL_DEVICE_SINGLE_FP_ATOMIC_CAPABILITIES_EXT:
+        val_fp_atomic_capabilities = device->single_fp_atomic_capabilities();
+        copy_ptr = &val_fp_atomic_capabilities;
+        size_ret = sizeof(val_fp_atomic_capabilities);
+        break;
+    case CL_DEVICE_DOUBLE_FP_ATOMIC_CAPABILITIES_EXT:
+        val_fp_atomic_capabilities = device->double_fp_atomic_capabilities();
+        copy_ptr = &val_fp_atomic_capabilities;
+        size_ret = sizeof(val_fp_atomic_capabilities);
+        break;
+    case CL_DEVICE_HALF_FP_ATOMIC_CAPABILITIES_EXT:
+        val_fp_atomic_capabilities = device->half_fp_atomic_capabilities();
+        copy_ptr = &val_fp_atomic_capabilities;
+        size_ret = sizeof(val_fp_atomic_capabilities);
         break;
     case CL_DEVICE_SUB_GROUP_SIZES_INTEL:
         if (device->supports_subgroup_size_selection()) {
@@ -2390,7 +2464,7 @@ clBuildProgram(cl_program prog, cl_uint num_devices,
     // TODO CL_INVALID_BUILD_OPTIONS if the build options specified by options
     // are invalid.
     build_operation build_op = build_operation::build;
-    if (program->loaded_from_binary()) {
+    if (program->loaded_from_spirv_binary()) {
         build_op = build_operation::build_binary;
     } else if (!is_compiler_available(num_devices, device_list)) {
         return CL_COMPILER_NOT_AVAILABLE;
@@ -2753,8 +2827,9 @@ cl_int CLVK_API_CALL clGetProgramBuildInfo(cl_program prog, cl_device_id dev,
         ret_size = program->build_log(device).size() + 1;
         break;
     case CL_PROGRAM_BUILD_OPTIONS:
-        copy_ptr = program->build_options().c_str();
-        ret_size = program->build_options().size() + 1;
+        val_string = program->build_options();
+        copy_ptr = val_string.c_str();
+        ret_size = val_string.size_with_null();
         break;
     case CL_PROGRAM_BINARY_TYPE:
         val_binarytype = program->binary_type(device);
@@ -3258,48 +3333,83 @@ cl_int CLVK_API_CALL clGetKernelSubGroupInfo(
     size_t val_sizet, ret_size = 0;
     std::array<size_t, 3> val_lws;
 
-    auto device = icd_downcast(dev);
     auto kernel = icd_downcast(kern);
 
     if (!is_valid_kernel(kernel)) {
         return CL_INVALID_KERNEL;
     }
 
-    if (!is_valid_device(device)) {
+    auto device =
+        (dev == nullptr) ? kernel->context()->device() : icd_downcast(dev);
+
+    if (!is_valid_device(device) || device != kernel->context()->device()) {
         return CL_INVALID_DEVICE;
     }
 
-    switch (param_name) {
-    case CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE:
-        val_sizet = kernel->max_sub_group_size_for_ndrange(device);
-        copy_ptr = &val_sizet;
-        ret_size = sizeof(val_sizet);
-        break;
-    case CL_KERNEL_SUB_GROUP_COUNT_FOR_NDRANGE: {
-        std::array<uint32_t, 3> lws = {1, 1, 1};
+    if (!device->supports_subgroups()) {
+        return CL_INVALID_OPERATION;
+    }
+
+    auto parse_lws = [&](std::array<uint32_t, 3>& lws) -> bool {
         unsigned num_dims = input_value_size / sizeof(size_t);
-        if (input_value_size % sizeof(size_t) != 0) {
-            ret = CL_INVALID_VALUE;
-            break;
+        if ((input_value_size % sizeof(size_t) != 0) || num_dims > 3 ||
+            num_dims == 0 || input_value == nullptr) {
+            return false;
         }
         for (unsigned dim = 0; dim < num_dims; dim++) {
             lws[dim] = static_cast<const size_t*>(input_value)[dim];
         }
+        return true;
+    };
+
+    switch (param_name) {
+    case CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE: {
+        std::array<uint32_t, 3> lws = {1, 1, 1};
+        if (!parse_lws(lws)) {
+            ret = CL_INVALID_VALUE;
+            break;
+        }
+        val_sizet = kernel->subgroup_size_for_ndrange(device, lws);
+        if (val_sizet == 0) {
+            ret = CL_INVALID_WORK_GROUP_SIZE;
+            break;
+        }
+        copy_ptr = &val_sizet;
+        ret_size = sizeof(val_sizet);
+        break;
+    }
+    case CL_KERNEL_SUB_GROUP_COUNT_FOR_NDRANGE: {
+        std::array<uint32_t, 3> lws = {1, 1, 1};
+        if (!parse_lws(lws)) {
+            ret = CL_INVALID_VALUE;
+            break;
+        }
         val_sizet = kernel->sub_group_count_for_ndrange(device, lws);
+        if (val_sizet == 0) {
+            ret = CL_INVALID_WORK_GROUP_SIZE;
+            break;
+        }
         copy_ptr = &val_sizet;
         ret_size = sizeof(val_sizet);
         break;
     }
     case CL_KERNEL_LOCAL_SIZE_FOR_SUB_GROUP_COUNT: {
-        if (input_value_size % sizeof(size_t) != 0) {
+        if (input_value_size != sizeof(size_t) || input_value == nullptr) {
+            ret = CL_INVALID_VALUE;
+            break;
+        }
+        if (param_value != nullptr &&
+            (param_value_size == 0 || param_value_size > sizeof(val_lws) ||
+             (param_value_size % sizeof(size_t) != 0))) {
             ret = CL_INVALID_VALUE;
             break;
         }
         auto num_sub_groups = *static_cast<const size_t*>(input_value);
         val_lws =
             kernel->local_size_for_sub_group_count(device, num_sub_groups);
-        copy_ptr = &val_lws;
-        ret_size = param_value_size;
+        copy_ptr = val_lws.data();
+        ret_size =
+            (param_value != nullptr) ? param_value_size : sizeof(val_lws);
         break;
     }
     case CL_KERNEL_MAX_NUM_SUB_GROUPS:
@@ -3307,7 +3417,11 @@ cl_int CLVK_API_CALL clGetKernelSubGroupInfo(
         copy_ptr = &val_sizet;
         ret_size = sizeof(val_sizet);
         break;
-    case CL_KERNEL_COMPILE_NUM_SUB_GROUPS: // TODO
+    case CL_KERNEL_COMPILE_NUM_SUB_GROUPS:
+        val_sizet = 0;
+        copy_ptr = &val_sizet;
+        ret_size = sizeof(val_sizet);
+        break;
     default:
         ret = CL_INVALID_VALUE;
         break;
@@ -3335,7 +3449,7 @@ cl_int CLVK_API_CALL clRetainKernel(cl_kernel kernel) {
         return CL_INVALID_KERNEL;
     }
 
-    icd_downcast(kernel)->retain();
+    icd_downcast(kernel)->retain_host();
 
     return CL_SUCCESS;
 }
@@ -3348,7 +3462,7 @@ cl_int CLVK_API_CALL clReleaseKernel(cl_kernel kernel) {
         return CL_INVALID_KERNEL;
     }
 
-    icd_downcast(kernel)->release();
+    icd_downcast(kernel)->release_host();
 
     return CL_SUCCESS;
 }
@@ -4071,12 +4185,11 @@ cl_int CLVK_API_CALL clEnqueueUnmapMemObject(cl_command_queue cq, cl_mem mem,
     }
 }
 
-cl_int cvk_enqueue_ndrange_kernel(cvk_command_queue* command_queue,
-                                  cvk_kernel* kernel, uint32_t dims,
-                                  const cvk_ndrange& ndrange,
-                                  cl_uint num_events_in_wait_list,
-                                  const cl_event* event_wait_list,
-                                  cl_event* event) {
+cl_int cvk_enqueue_ndrange_kernel(
+    cvk_command_queue* command_queue, cvk_kernel* kernel, uint32_t dims,
+    const size_t* global_work_offset, const size_t* global_work_size,
+    const size_t* local_work_size, cl_uint num_events_in_wait_list,
+    const cl_event* event_wait_list, cl_event* event) {
 
     // TODO check that it's a host command queue
     if (!is_valid_command_queue(command_queue)) {
@@ -4116,6 +4229,28 @@ cl_int cvk_enqueue_ndrange_kernel(cvk_command_queue* command_queue,
         return CL_INVALID_KERNEL_ARGS;
     }
 
+    static const size_t null_global_work_size[3] = {0};
+    if (global_work_size == nullptr) {
+        global_work_size = null_global_work_size;
+    }
+
+    cvk_ndrange ndrange(dims, global_work_offset, global_work_size,
+                        local_work_size);
+
+    // Try to pick a sensible work-group size if the user didn't specify one.
+    if (local_work_size == nullptr) {
+        device->select_work_group_size(kernel, ndrange.gws, ndrange.lws);
+        cvk_info_fn("selected local work size: {%u,%u,%u}", ndrange.lws[0],
+                    ndrange.lws[1], ndrange.lws[2]);
+    }
+
+    LOG_API_CALL("goff = {%u,%u,%u}", ndrange.offset[0], ndrange.offset[1],
+                 ndrange.offset[2]);
+    LOG_API_CALL("gws = {%u,%u,%u}", ndrange.gws[0], ndrange.gws[1],
+                 ndrange.gws[2]);
+    LOG_API_CALL("lws = {%u,%u,%u}", ndrange.lws[0], ndrange.lws[1],
+                 ndrange.lws[2]);
+
     // TODO CL_INVALID_GLOBAL_WORK_SIZE if any of the values specified in
     // global_work_size[0], … global_work_size[work_dim - 1] exceed the maximum
     // value representable by size_t on the device on which the kernel-instance
@@ -4124,14 +4259,6 @@ cl_int cvk_enqueue_ndrange_kernel(cvk_command_queue* command_queue,
     // + the corresponding values in global_work_offset for any dimensions is
     // greater than the maximum value representable by size t on the device on
     // which the kernel-instance will be enqueued.
-    // TODO CL_INVALID_WORK_GROUP_SIZE if local_work_size is specified and is
-    // not consistent with the required number of sub-groups for kernel in the
-    // program source.
-    // TODO CL_INVALID_WORK_GROUP_SIZE if local_work_size is specified and the
-    // total number of work-items in the work-group computed as
-    // local_work_size[0] × … local_work_size[work_dim - 1] is greater than the
-    // value specified by CL_KERNEL_WORK_GROUP_SIZE in the Kernel Object Device
-    // Queries table.
     // TODO CL_INVALID_WORK_GROUP_SIZE if the program was compiled with
     // cl-uniform-work-group-size and the number of work-items specified by
     // global_work_size is not evenly divisible by size of work-group given by
@@ -4172,6 +4299,14 @@ cl_int cvk_enqueue_ndrange_kernel(cvk_command_queue* command_queue,
     // passed as kernel arguments and the device does not support fine grain
     // system SVM allocations.
 
+    // Check work-group size is not zero
+    for (uint32_t dim = 0; dim < dims; dim++) {
+        if (ndrange.lws[dim] == 0) {
+            cvk_error_fn("work-group size cannot be zero");
+            return CL_INVALID_WORK_GROUP_SIZE;
+        }
+    }
+
     // Check work-group size matches the required size if specified
     auto reqd_work_group_size = kernel->required_work_group_size();
     if (reqd_work_group_size[0] != 0) {
@@ -4208,12 +4343,11 @@ cl_int CLVK_API_CALL clEnqueueTask(cl_command_queue command_queue,
         " event_wait_list = %p, event = %p",
         command_queue, kernel, num_events_in_wait_list, event_wait_list, event);
 
-    cvk_ndrange ndrange;
-    ndrange.gws = {1, 1, 1};
+    static const size_t one = 1;
 
     return cvk_enqueue_ndrange_kernel(
-        icd_downcast(command_queue), icd_downcast(kernel), 1, ndrange,
-        num_events_in_wait_list, event_wait_list, event);
+        icd_downcast(command_queue), icd_downcast(kernel), 1, nullptr, &one,
+        &one, num_events_in_wait_list, event_wait_list, event);
 }
 
 cl_int CLVK_API_CALL clEnqueueNDRangeKernel(
@@ -4231,33 +4365,9 @@ cl_int CLVK_API_CALL clEnqueueNDRangeKernel(
         command_queue, kernel, work_dim, num_events_in_wait_list,
         event_wait_list, event);
 
-    static const size_t null_global_work_size[3] = {0};
-    if (global_work_size == nullptr) {
-        global_work_size = null_global_work_size;
-    }
-
-    cvk_ndrange ndrange(work_dim, global_work_offset, global_work_size,
-                        local_work_size);
-
-    // Try to pick a sensible work-group size if the user didn't specify one.
-    if (local_work_size == nullptr) {
-        icd_downcast(command_queue)
-            ->device()
-            ->select_work_group_size(icd_downcast(kernel), ndrange.gws,
-                                     ndrange.lws);
-        cvk_info_fn("selected local work size: {%u,%u,%u}", ndrange.lws[0],
-                    ndrange.lws[1], ndrange.lws[2]);
-    }
-
-    LOG_API_CALL("goff = {%u,%u,%u}", ndrange.offset[0], ndrange.offset[1],
-                 ndrange.offset[2]);
-    LOG_API_CALL("gws = {%u,%u,%u}", ndrange.gws[0], ndrange.gws[1],
-                 ndrange.gws[2]);
-    LOG_API_CALL("lws = {%u,%u,%u}", ndrange.lws[0], ndrange.lws[1],
-                 ndrange.lws[2]);
-
     return cvk_enqueue_ndrange_kernel(
-        icd_downcast(command_queue), icd_downcast(kernel), work_dim, ndrange,
+        icd_downcast(command_queue), icd_downcast(kernel), work_dim,
+        global_work_offset, global_work_size, local_work_size,
         num_events_in_wait_list, event_wait_list, event);
 }
 
@@ -4863,9 +4973,6 @@ cl_int CLVK_API_CALL clGetSupportedImageFormats(cl_context context,
         return CL_SUCCESS;
     }
 
-    const VkFormatFeatureFlags required_format_feature_flags =
-        cvk_image::required_format_feature_flags_for(image_type, flags);
-
     // TODO tiling selection
     //  No host access => OPTIMAL
     //  Host ACCESS => LINEAR if supported, OPTIMAL otherwise?
@@ -4884,6 +4991,9 @@ cl_int CLVK_API_CALL clGetSupportedImageFormats(cl_context context,
         if ((fmt_support.flags & flags) != flags) {
             continue;
         }
+        const VkFormatFeatureFlags required_format_feature_flags =
+            cvk_image::required_format_feature_flags_for(
+                image_type, flags, clfmt.image_channel_data_type);
         if (!is_image_format_supported(pdev, fmt_support.vkfmt, image_type,
                                        required_format_feature_flags,
                                        clfmt.image_channel_order)) {
@@ -5353,11 +5463,13 @@ clEnqueueCopyImage(cl_command_queue cq, cl_mem src_image, cl_mem dst_image,
         return CL_INVALID_OPERATION;
     }
 
-    // TODO CL_MEM_COPY_OVERLAP if src_image and dst_image are the same image
-    // object and the source and destination regions overlap.
-
     if (!src_img->has_same_format(dst_img)) {
         return CL_IMAGE_FORMAT_MISMATCH;
+    }
+
+    if (image_regions_overlap(src_img, dst_img, src_origin, dst_origin,
+                              region)) {
+        return CL_MEM_COPY_OVERLAP;
     }
 
     std::array<size_t, 3> src_orig = {src_origin[0], src_origin[1],
@@ -5720,6 +5832,12 @@ void* CLVK_API_CALL clEnqueueMapImage(
             blocking_map, origin[0] * img->element_size(),
             region[0] * img->element_size(), map_flags, num_events_in_wait_list,
             event_wait_list, event, &err, CL_COMMAND_MAP_IMAGE, img);
+        if (image_row_pitch != nullptr) {
+            *image_row_pitch = img->row_pitch();
+        }
+        if (image_slice_pitch != nullptr) {
+            *image_slice_pitch = img->slice_pitch();
+        }
     } else {
         err = cvk_enqueue_map_image(
             command_queue, image, true, blocking_map, map_flags, origin, region,
@@ -6019,7 +6137,7 @@ cl_int CLVK_API_CALL clGetHostTimer(cl_device_id device,
         return CL_INVALID_VALUE;
     }
 
-    return dev->get_device_host_timer(nullptr, host_timestamp);
+    return dev->get_host_timer(host_timestamp);
 }
 
 cl_int CLVK_API_CALL clGetDeviceAndHostTimer(cl_device_id device,
@@ -6046,7 +6164,7 @@ cl_int CLVK_API_CALL clGetDeviceAndHostTimer(cl_device_id device,
 
     cl_ulong host;
 
-    cl_int err = dev->get_device_host_timer(nullptr, &host);
+    cl_int err = dev->get_host_timer(&host);
 
     *device_timestamp = host;
     *host_timestamp = host;

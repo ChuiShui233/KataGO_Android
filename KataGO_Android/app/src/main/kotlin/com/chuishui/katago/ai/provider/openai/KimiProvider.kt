@@ -18,7 +18,7 @@ class KimiProvider internal constructor(
         defaultModel = defaultModel,
         supportsTemperature = false,
     ),
-    capabilities = AiCapabilities(),
+    capabilities = AiCapabilities(supportsToolCalling = true),
     httpClient = httpClient,
 ) {
     companion object {

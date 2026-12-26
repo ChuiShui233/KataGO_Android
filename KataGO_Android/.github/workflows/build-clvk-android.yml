@@ -1,19 +1,19 @@
 name: Build clvk (OpenCL-on-Vulkan) for Android arm64
 
-# KataGo 本身没有 Vulkan 后端。此 workflow 把 clvk (Khronos OpenCL 3.0 在
-# Vulkan 上的实现) + clspv (OpenCL C -> SPIR-V 编译器) 交叉编译成
-# aarch64-linux-android 的 libOpenCL.so。
+# KataGo itself has no Vulkan backend. This workflow cross-compiles clvk
+# (Khronos OpenCL 3.0 implemented on top of Vulkan) + clspv (the OpenCL C ->
+# SPIR-V compiler) into an aarch64-linux-android libOpenCL.so.
 #
-# 产物放到 kataA/app/src/main/jniLibs/arm64-v8a/libOpenCL.so 后，KataGo 现有
-# 的 OpenCL 后端就会直接跑在设备的 Vulkan 驱动上 (在线编译内核，无需额外
-# clspv 二进制)。
+# After the artifact is copied to KataGO_Android/app/src/main/jniLibs/arm64-v8a/libOpenCL.so,
+# KataGo's existing OpenCL backend runs directly on the device's Vulkan driver
+# (kernels are compiled online, so no extra clspv binary is needed).
 #
-# 参考：kpet/clvk 官方 presubmit.yml 的 Android 矩阵。
-#   - NDK r27d，API 29 (与 app 的 minSdk 一致)
-#   - 先在本机(runner, x86-64)用 host clang 编出 libclc 的 SPIR-V 库，
-#     再以 -DCLSPV_EXTERNAL_LIBCLC_DIR 交给 Android 交叉构建
-#   - CLVK_CLSPV_ONLINE_COMPILER=ON:libOpenCL.so 内嵌 clspv/LLVM，
-#     设备上无需外部编译器进程
+# Reference: the Android matrix in kpet/clvk's official presubmit.yml.
+#   - NDK r27d, API 29 (matches the app's minSdk)
+#   - First build the host (runner, x86-64) libclc SPIR-V library with host clang,
+#     then pass it to the Android cross-build via -DCLSPV_EXTERNAL_LIBCLC_DIR
+#   - CLVK_CLSPV_ONLINE_COMPILER=ON: libOpenCL.so embeds clspv/LLVM, so the
+#     device does not need an external compiler process
 
 on:
   workflow_dispatch:
@@ -129,6 +129,7 @@ jobs:
             -DCLVK_CLSPV_ONLINE_COMPILER=ON \
             -DCLVK_BUILD_TESTS=OFF \
             -DCLVK_UNIT_TESTING=OFF \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
             -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/install
 
       - name: Build libOpenCL.so

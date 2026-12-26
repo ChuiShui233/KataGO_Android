@@ -1,25 +1,49 @@
+/*
+ * Rendering adapted from Masame (https://github.com/Slymaster/masame), Copyright (c) 2026 Sylvain Rey, MIT.
+ * See THIRD_PARTY_NOTICES.md and assets/licenses/masame-MIT.txt. This Android version keeps the original
+ * BoardView contract and replaces the Compose primitives with the hybrid Bitmap/Canvas renderer in BoardArt.kt.
+ */
 package com.chuishui.katago
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
 import com.chuishui.katago.go.BoardState
+import com.chuishui.katago.go.moveNumbersForBoard
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.currentCoroutineContext
 
+/**
+ * Top-down kaya board with pre-rendered, volumetric slate/shell stones. Touch coordinates, last-move ring,
+ * tap-to-confirm ghost, AI plan and coach tips all use the same geometry and keep the existing callbacks.
+ *
+ * The square board is limited by both available width and height. On a tall phone this is the previous
+ * full-width layout; when a foldable unfolds or rotates, the board shrinks to fit instead of pushing controls
+ * below the fold.
+ */
 @Composable
 fun BoardView(
     board: BoardState,
@@ -28,147 +52,96 @@ fun BoardView(
     aiPlanVertex: Int?,
     onTap: (Int) -> Unit,
     tipVertices: List<Int> = emptyList(),
+    showMoveNumbers: Boolean = true,
     modifier: Modifier = Modifier,
-) {
-    BoardCanvas(board = board, lastMove = lastMove, previewVertex = previewVertex, aiPlanVertex = aiPlanVertex, onTap = onTap, tipVertices = tipVertices, modifier = modifier)
-}
-
-@Composable
-private fun BoardCanvas(
-    board: BoardState,
-    lastMove: Int?,
-    previewVertex: Int?,
-    aiPlanVertex: Int?,
-    onTap: (Int) -> Unit,
-    tipVertices: List<Int> = emptyList(),
-    modifier: Modifier = Modifier,
+    searchCandidates: List<SearchCandidate> = emptyList(),
+    outerPadding: Dp = 8.dp,
+    animationsEnabled: Boolean = true,
+    focusVertex: Int? = null,
 ) {
     val n = board.size
-    val textMeasurer = rememberTextMeasurer()
-    Box(
-        modifier
+    val context = LocalContext.current.applicationContext
+    val density = LocalDensity.current.density
+    val renderer = remember(context) { BoardArtRenderer(context) }
+    DisposableEffect(renderer) {
+        onDispose { renderer.release() }
+    }
+    val motion = remember(board, n, animationsEnabled) { BoardMotion() }
+    val motionClock = remember(motion) { doubleArrayOf(SystemClock.uptimeMillis().toDouble(), 0.0) }
+    val motionFrame = remember(motion) { mutableStateOf<BoardMotionFrame?>(null) }
+    val motionPosition = remember(motion) { mutableStateOf<Pair<List<Char>, Char>?>(null) }
+    // BoardState is a mutable engine mirror. Capture values, not its mutable list identity, for effect keys.
+    val gridSnapshot = board.grid.toList()
+    val moveCount = board.moves.size
+    val player = board.currentPlayer
+    LaunchedEffect(motion, gridSnapshot, moveCount, player, searchCandidates, animationsEnabled) {
+        if (!animationsEnabled) {
+            // Static rendering: stones and search candidates appear at their final appearance immediately.
+            motionFrame.value = null
+            motionPosition.value = null
+            return@LaunchedEffect
+        }
+        val durationScale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+        fun timeMs(): Long {
+            val now = SystemClock.uptimeMillis().toDouble()
+            motionClock[1] += (now - motionClock[0]).coerceAtLeast(0.0) / durationScale.coerceAtLeast(0.01f)
+            motionClock[0] = now
+            return motionClock[1].toLong()
+        }
+        if (durationScale <= 0f) {
+            motion.update(gridSnapshot, moveCount, emptyList(), player, timeMs())
+            motionClock[1] += 1000.0
+            motionFrame.value = null
+            return@LaunchedEffect
+        }
+        motion.update(gridSnapshot, moveCount, searchCandidates, player, timeMs())
+        motionPosition.value = gridSnapshot to player
+        motionFrame.value = motion.frame(timeMs())
+        while (motionFrame.value?.needsFrame == true) {
+            withFrameNanos { motionFrame.value = motion.frame(timeMs()) }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(8.dp)
-            .aspectRatio(1f)
-            .pointerInput(n) {
-                val gridSize = minOf(size.width, size.height)
-                val cell = gridSize / (n + 1)
-                val offset = cell.toFloat()
-                detectTapGestures { pos ->
-                    val col = ((pos.x - offset) / cell).roundToInt()
-                    val row = ((pos.y - offset) / cell).roundToInt()
-                    if (col in 0 until n && row in 0 until n) {
-                        onTap(row * n + col)
-                    }
-                }
-            }
+            .padding(outerPadding),
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val cell = size.minDimension / (n + 1)
-            val offset = cell
-            val wood = Color(0xFFD9A648)
-            drawRect(wood)
-            val line = Color(0xFF3A2C14)
-            for (i in 0 until n) {
-                val p = offset + i * cell
-                drawLine(line, Offset(p, offset), Offset(p, offset + (n - 1) * cell), 1.5f)
-                drawLine(line, Offset(offset, p), Offset(offset + (n - 1) * cell, p), 1.5f)
-            }
-            val starPoints = starPoints(n)
-            starPoints.forEach { (r, c) ->
-                drawCircle(line, radius = cell * 0.10f, center = Offset(offset + c * cell, offset + r * cell))
-            }
-            board.grid.forEachIndexed { idx, v ->
-                if (v != ' ') {
-                    val r = idx / n
-                    val c = idx % n
-                    val center = Offset(offset + c * cell, offset + r * cell)
-                    val stoneR = cell * 0.46f
-                    drawCircle(if (v == 'B') Color(0xFF101010) else Color(0xFFF5F2EA), radius = stoneR, center = center)
-                    if (idx == lastMove) {
-                        val mark = if (v == 'B') Color.White else Color(0xFF7A5A00)
-                        drawCircle(mark, radius = stoneR * 0.22f, center = center)
+        val sideDp = BoardViewport.fitSide(maxWidth.value, maxHeight.value).coerceAtLeast(1f).dp
+        Box(
+            modifier = Modifier
+                .size(sideDp)
+                .align(Alignment.Center)
+                .pointerInput(n, density) {
+                    detectTapGestures { pos ->
+                        val side = min(size.width, size.height).toFloat()
+                        val geometry = BoardGeometry.create(side, density, n)
+                        val localX = pos.x - (size.width - side) / 2f
+                        val localY = pos.y - (size.height - side) / 2f
+                        geometry.hitVertex(localX, localY)?.let(onTap)
                     }
-                }
-            }
-            if (previewVertex != null && board.grid.getOrNull(previewVertex) == ' ') {
-                val r = previewVertex / n
-                val c = previewVertex % n
-                val center = Offset(offset + c * cell, offset + r * cell)
-                val stoneR = cell * 0.46f
-                val ghost = if (board.currentPlayer == 'B') {
-                    Color(0xFF101010).copy(alpha = 0.45f)
-                } else {
-                    Color(0xFFF5F2EA).copy(alpha = 0.55f)
-                }
-                drawCircle(ghost, radius = stoneR, center = center)
-                drawCircle(line, radius = stoneR, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = cell * 0.04f))
-            }
-            if (aiPlanVertex != null && board.grid.getOrNull(aiPlanVertex) == ' ') {
-                val r = aiPlanVertex / n
-                val c = aiPlanVertex % n
-                val center = Offset(offset + c * cell, offset + r * cell)
-                val stoneR = cell * 0.46f
-                val plan = Color(0xFF2E8B57)
-                drawCircle(
-                    plan.copy(alpha = 0.30f),
-                    radius = stoneR,
-                    center = center,
-                )
-                drawCircle(
-                    plan,
-                    radius = stoneR * 0.72f,
-                    center = center,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = cell * 0.07f),
-                )
-            }
-            tipVertices.forEach { idx ->
-                if (board.grid.getOrNull(idx) == ' ') {
-                    val r = idx / n
-                    val c = idx % n
-                    val center = Offset(offset + c * cell, offset + r * cell)
-                    val stoneR = cell * 0.46f
-                    val tip = Color(0xFF2E8B57)
-                    drawCircle(
-                        tip.copy(alpha = 0.35f),
-                        radius = stoneR,
-                        center = center,
-                    )
-                    drawCircle(
-                        tip,
-                        radius = stoneR * 0.30f,
-                        center = center,
-                    )
-                    drawCircle(
-                        Color.White,
-                        radius = stoneR * 0.14f,
-                        center = center,
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawIntoCanvas { composeCanvas ->
+                    renderer.draw(
+                        canvas = composeCanvas.nativeCanvas,
+                        widthPx = size.width.roundToInt(),
+                        heightPx = size.height.roundToInt(),
+                        density = density,
+                        boardSize = n,
+                        grid = board.grid,
+                        lastMove = lastMove,
+                        previewVertex = previewVertex,
+                        currentPlayer = board.currentPlayer,
+                        aiPlanVertex = aiPlanVertex,
+                        tipVertices = tipVertices,
+                        moveNumbers = if (showMoveNumbers) moveNumbersForBoard(board) else null,
+                        searchCandidates = searchCandidates,
+                        motion = motionFrame.value.takeIf { motionPosition.value == (gridSnapshot to player) },
+                        focusVertex = focusVertex,
                     )
                 }
-            }
-            val labelStyle = TextStyle(
-                color = line,
-                fontSize = (cell * 0.24f).sp,
-            )
-            for (c in 0 until n) {
-                val layout = textMeasurer.measure(columnLabel(c), labelStyle)
-                drawText(
-                    layout,
-                    topLeft = Offset(
-                        offset + c * cell - layout.size.width / 2f,
-                        offset - cell * 0.55f - layout.size.height / 2f,
-                    ),
-                )
-            }
-            for (r in 0 until n) {
-                val layout = textMeasurer.measure("${n - r}", labelStyle)
-                drawText(
-                    layout,
-                    topLeft = Offset(
-                        offset - cell * 0.55f - layout.size.width / 2f,
-                        offset + r * cell - layout.size.height / 2f,
-                    ),
-                )
             }
         }
     }

@@ -4,74 +4,40 @@ import com.chuishui.katago.ai.config.AiProviderConfig
 import com.chuishui.katago.ai.provider.AiProvider
 import com.chuishui.katago.ai.provider.anthropic.ClaudeProvider
 import com.chuishui.katago.ai.provider.gemini.GeminiProvider
-import com.chuishui.katago.ai.provider.openai.DeepSeekProvider
-import com.chuishui.katago.ai.provider.openai.GroqProvider
-import com.chuishui.katago.ai.provider.openai.KimiProvider
-import com.chuishui.katago.ai.provider.openai.OpenAiProvider
-import com.chuishui.katago.ai.provider.openai.OpenRouterProvider
-import com.chuishui.katago.ai.provider.openai.QwenProvider
+import com.chuishui.katago.ai.provider.openai.CustomOpenAiProvider
 
 /**
- * Builds a configured [AiProvider] from its [AiProviderConfig]. Blank fields
- * fall back to the vendor default. Adding a future vendor means adding a
- * branch here plus an entry in [Companion.KNOWN_PROVIDER_IDS].
+ * Builds a provider from a user-added [AiProviderConfig]. There are no
+ * built-in vendors or hidden endpoint/model defaults: Base URL, API key,
+ * model ID and protocol are all supplied by the user.
  */
 object ProviderFactory {
 
-    /** Canonical provider ids in a stable UI order. */
-    val KNOWN_PROVIDER_IDS: List<String> = listOf(
-        "groq",
-        "google",
-        "openai",
-        "anthropic",
-        "deepseek",
-        "moonshot",
-        "qwen",
-        "openrouter",
-    )
-
     fun create(config: AiProviderConfig): AiProvider? {
-        val key = config.apiKey
-        return when (config.id) {
-            "groq" -> GroqProvider.factory(
-                key,
-                baseUrl = config.baseUrl.ifBlank { GroqProvider.DEFAULT_BASE_URL },
-                defaultModel = config.model.ifBlank { GroqProvider.DEFAULT_MODEL },
+        if (config.id.isBlank() || config.baseUrl.isBlank() || config.model.isBlank()) return null
+        val name = config.displayName.ifBlank { config.id }
+        val baseUrl = config.baseUrl.trim()
+        return when (config.protocol) {
+            AiProviderConfig.PROTOCOL_ANTHROPIC -> ClaudeProvider(
+                apiKey = config.apiKey,
+                baseUrl = baseUrl,
+                defaultModel = config.model,
+                id = config.id,
+                name = name,
             )
-            "deepseek" -> DeepSeekProvider.factory(
-                key,
-                baseUrl = config.baseUrl.ifBlank { DeepSeekProvider.DEFAULT_BASE_URL },
-                defaultModel = config.model.ifBlank { DeepSeekProvider.DEFAULT_MODEL },
+            AiProviderConfig.PROTOCOL_GEMINI -> GeminiProvider(
+                apiKey = config.apiKey,
+                baseUrl = baseUrl,
+                defaultModel = config.model,
+                id = config.id,
+                name = name,
             )
-            "qwen" -> QwenProvider.factory(
-                key,
-                baseUrl = config.baseUrl.ifBlank { QwenProvider.DEFAULT_BASE_URL },
-                defaultModel = config.model.ifBlank { QwenProvider.DEFAULT_MODEL },
-            )
-            "moonshot" -> KimiProvider.factory(
-                key,
-                baseUrl = config.baseUrl.ifBlank { KimiProvider.DEFAULT_BASE_URL },
-                defaultModel = config.model.ifBlank { KimiProvider.DEFAULT_MODEL },
-            )
-            "openrouter" -> OpenRouterProvider.factory(
-                key,
-                baseUrl = config.baseUrl.ifBlank { OpenRouterProvider.DEFAULT_BASE_URL },
-                defaultModel = config.model.ifBlank { OpenRouterProvider.DEFAULT_MODEL },
-            )
-            "openai" -> OpenAiProvider.factory(
-                key,
-                baseUrl = config.baseUrl.ifBlank { OpenAiProvider.DEFAULT_BASE_URL },
-                defaultModel = config.model.ifBlank { OpenAiProvider.DEFAULT_MODEL },
-            )
-            "google" -> GeminiProvider(
-                apiKey = key,
-                baseUrl = config.baseUrl.ifBlank { GeminiProvider.DEFAULT_BASE_URL },
-                defaultModel = config.model.ifBlank { GeminiProvider.DEFAULT_MODEL },
-            )
-            "anthropic" -> ClaudeProvider(
-                apiKey = key,
-                baseUrl = config.baseUrl.ifBlank { ClaudeProvider.DEFAULT_BASE_URL },
-                defaultModel = config.model.ifBlank { ClaudeProvider.DEFAULT_MODEL },
+            AiProviderConfig.PROTOCOL_OPENAI -> CustomOpenAiProvider(
+                providerId = config.id,
+                displayName = name,
+                baseUrl = baseUrl,
+                apiKey = config.apiKey,
+                modelId = config.model,
             )
             else -> null
         }

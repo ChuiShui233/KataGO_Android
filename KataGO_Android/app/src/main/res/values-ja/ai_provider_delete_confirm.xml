@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_delete_provider_confirm_title">プロバイダーを削除しますか？</string>
+    <string name="ai_delete_provider_confirm_message">「%1$s」を削除しますか？API キーと設定も削除されます。</string>
+    <string name="ai_delete_provider_confirm_primary">プロバイダーを削除</string>
+    <string name="ai_delete_provider_confirm_close">キャンセル</string>
+</resources>

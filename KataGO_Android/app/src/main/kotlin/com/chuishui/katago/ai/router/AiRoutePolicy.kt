@@ -5,11 +5,8 @@ enum class AiRoutePolicy {
     /** Follow the user's explicit provider choice. */
     MANUAL,
 
-    /** Priority: user choice → free → cheap → fast → high quality. */
+    /** Priority: user choice → configured priority / fastest / highest quality. */
     AUTO,
-
-    /** Cheapest provider first. */
-    CHEAPEST,
 
     /** Lowest observed latency first. */
     FASTEST,

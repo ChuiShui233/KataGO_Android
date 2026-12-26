@@ -1,0 +1,8 @@
+<resources>
+    <string name="ai_assistant_enabled">Enable AI assistant</string>
+    <string name="ai_assistant_enabled_hint">Turning off the assistant keeps your settings and does not affect KataGo analysis.</string>
+    <string name="show_startup_logs">Show startup logs</string>
+    <string name="show_startup_logs_hint">Display diagnostic messages while the engine starts.</string>
+    <string name="gpu_crash_reset">Clear GPU crash lockout</string>
+    <string name="gpu_crash_reset_message">This allows GPU use again without forcing GPU mode. If the problem persists, the engine may crash again.</string>
+</resources>

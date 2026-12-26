@@ -20,7 +20,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chuishui.katago.ai.config.AiGlobalSettings
 import com.chuishui.katago.ai.config.AiProviderConfig
+import io.github.composefluent.component.AccentButton
 import io.github.composefluent.component.ComboBox
+import io.github.composefluent.component.ContentDialog
+import io.github.composefluent.component.ContentDialogButton
+import io.github.composefluent.component.DialogSize
 import io.github.composefluent.component.Slider
 import io.github.composefluent.component.SubtleButton
 import io.github.composefluent.component.Switcher
@@ -28,7 +32,7 @@ import io.github.composefluent.component.Text
 
 /**
  * AI settings block embedded at the bottom of the settings screen: automatic
- * analysis policy, preferred provider, free/offline modes, and the list of
+ * analysis policy, preferred provider, fallback behavior, and the list of
  * providers with their live status.
  */
 @Composable
@@ -37,11 +41,14 @@ fun AiSettingsSection(
     onGlobalChange: (AiGlobalSettings) -> Unit,
     configOf: (String) -> AiProviderConfig,
     onSaveProvider: (AiProviderConfig) -> Unit,
+    onDeleteProvider: (String) -> Unit,
     onTestProvider: (String) -> Unit,
     onTestDraft: (AiProviderConfig) -> Unit,
 ) {
     val global = state.global
     var editingProvider by remember { mutableStateOf<String?>(null) }
+    var addingProvider by remember { mutableStateOf(false) }
+    var pendingDeleteProvider by remember { mutableStateOf<AiProviderUi?>(null) }
 
     Text(stringResource(R.string.ai_section_title), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     Text(
@@ -101,12 +108,6 @@ fun AiSettingsSection(
     )
     Spacer(Modifier.height(4.dp))
     Switcher(
-        checked = global.offlineOnly,
-        onCheckStateChange = { onGlobalChange(global.copy(offlineOnly = it)) },
-        text = stringResource(R.string.ai_offline_only),
-    )
-    Spacer(Modifier.height(4.dp))
-    Switcher(
         checked = global.showCommentary,
         onCheckStateChange = { onGlobalChange(global.copy(showCommentary = it)) },
         text = stringResource(R.string.ai_show_commentary),
@@ -121,8 +122,27 @@ fun AiSettingsSection(
     Text(stringResource(R.string.ai_disable_reasoning_hint), fontSize = 12.sp)
     Spacer(Modifier.height(16.dp))
 
-    Text(stringResource(R.string.ai_provider_list), fontWeight = FontWeight.SemiBold)
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.ai_provider_list),
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        AccentButton(onClick = { addingProvider = true }) {
+            Text(stringResource(R.string.ai_add_provider))
+        }
+    }
     Spacer(Modifier.height(4.dp))
+    if (state.providers.isEmpty()) {
+        Text(
+            stringResource(R.string.ai_no_providers),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+    }
     state.providers.forEach { provider ->
         Row(
             Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -136,10 +156,25 @@ fun AiSettingsSection(
             SubtleButton(onClick = { onTestProvider(provider.id) }, disabled = !provider.configured) {
                 Text(stringResource(R.string.test))
             }
+            SubtleButton(onClick = { pendingDeleteProvider = provider }) {
+                Text(stringResource(R.string.ai_remove_provider))
+            }
             SubtleButton(onClick = { editingProvider = provider.id }) { Text(stringResource(R.string.config)) }
         }
     }
 
+    if (addingProvider) {
+        AiProviderConfigDialog(
+            providerId = "",
+            initial = AiProviderConfig(id = "", enabled = true),
+            onDismiss = { addingProvider = false },
+            onSave = { cfg ->
+                onSaveProvider(cfg)
+                addingProvider = false
+            },
+            onTest = { cfg -> onTestDraft(cfg) },
+        )
+    }
     AiProviderConfigDialog(
         providerId = editingProvider,
         initial = editingProvider?.let { configOf(it) } ?: AiProviderConfig(id = editingProvider ?: ""),
@@ -152,5 +187,30 @@ fun AiSettingsSection(
             onTestDraft(cfg)
         },
     )
+    pendingDeleteProvider?.let { provider ->
+        ContentDialog(
+            title = stringResource(R.string.ai_delete_provider_confirm_title),
+            visible = true,
+            size = DialogSize.Max,
+            primaryButtonText = stringResource(R.string.ai_delete_provider_confirm_primary),
+            closeButtonText = stringResource(R.string.ai_delete_provider_confirm_close),
+            onButtonClick = { button ->
+                val target = pendingDeleteProvider
+                pendingDeleteProvider = null
+                when (button) {
+                    ContentDialogButton.Primary -> target?.let { onDeleteProvider(it.id) }
+                    else -> {}
+                }
+            },
+            content = {
+                Text(
+                    stringResource(
+                        R.string.ai_delete_provider_confirm_message,
+                        provider.name,
+                    ),
+                )
+            },
+        )
+    }
     Spacer(Modifier.height(8.dp))
 }

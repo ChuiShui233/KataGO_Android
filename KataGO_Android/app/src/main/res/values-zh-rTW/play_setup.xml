@@ -1,0 +1,14 @@
+<resources>
+    <string name="play_setup">對弈準備</string>
+    <string name="play_side">我的執棋顏色</string>
+    <string name="human_strength">Human SL · 棋力設定</string>
+    <string name="human_style">棋風</string>
+    <string name="human_modern">現代業餘</string>
+    <string name="human_classic">AI 時代前的業餘棋風</string>
+    <string name="human_pro">職業棋手</string>
+    <string name="human_year">參考年份</string>
+    <string name="human_rank">目標棋力</string>
+    <string name="human_kyu">%1$d 級</string>
+    <string name="human_dan">%1$d 段</string>
+    <string name="human_hint">模型會參考所選棋風與水平，實際棋力也受搜尋深度影響。</string>
+</resources>

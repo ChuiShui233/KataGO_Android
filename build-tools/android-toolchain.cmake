@@ -44,3 +44,11 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 set(CMAKE_ANDROID_ARCH_ABI arm64-v8a)
+
+# Android 15 can run on 16 KB page-size kernels and Android 16+ devices increasingly use them.
+# lld's default LOAD alignment on this legacy toolchain is 4 KB; request 16 KB for every linked
+# Android image so libkatago/libkatago_opencl remain installable and dlopen-able on those devices.
+set(_ANDROID_16K_LINK_FLAGS "-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384")
+set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${_ANDROID_16K_LINK_FLAGS}")
+set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${_ANDROID_16K_LINK_FLAGS}")
+set(CMAKE_MODULE_LINKER_FLAGS "${CMAKE_MODULE_LINKER_FLAGS} ${_ANDROID_16K_LINK_FLAGS}")

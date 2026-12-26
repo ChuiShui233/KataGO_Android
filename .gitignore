@@ -1,4 +1,4 @@
-﻿# super-repo ignore
+# super-repo ignore
 # build output
 build/
 build-android/
@@ -8,6 +8,7 @@ _cmake*/
 *.a
 *.so
 !KataGO_Android/app/src/main/jniLibs/arm64-v8a/*.so
+!KataGO_Android/app/builtinLibs/arm64-v8a/*.so
 !build-tools/opencl-shim/libOpenCL.so
 !build-tools/opencl-stub/libOpenCL.so
 !build-tools/opencl-shim/shim.c

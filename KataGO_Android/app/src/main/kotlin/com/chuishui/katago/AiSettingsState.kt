@@ -7,7 +7,7 @@ data class AiProviderUi(
     val id: String,
     val name: String,
     val configured: Boolean,
-    /** Localized status label, e.g. "可用" / "未配置" / "额度不足". */
+    /** Localized status label, e.g. "Available" / "Not configured" / "Quota exceeded". */
     val statusLabel: String,
 )
 

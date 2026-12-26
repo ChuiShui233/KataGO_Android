@@ -31,8 +31,6 @@ class AiRouter(
         val policy: AiRoutePolicy = AiRoutePolicy.AUTO,
         val preferredProviderId: String? = null,
         val allowFallback: Boolean = true,
-        /** When true no provider is called at all. */
-        val offlineOnly: Boolean = false,
     )
 
     /**
@@ -42,9 +40,6 @@ class AiRouter(
      *         or AiException.NotConfigured when no candidate is usable.
      */
     suspend fun chat(request: AiRequest, options: RouteOptions = RouteOptions()): AiResponse {
-        if (options.offlineOnly) {
-            throw AiException.NotConfigured("offline mode: AI providers disabled")
-        }
         val globalSettings = configSource.globalSettings()
         val candidates = resolveCandidates(options, globalSettings)
         if (candidates.isEmpty()) {
@@ -63,7 +58,13 @@ class AiRouter(
             val config = candidate.config
             val started = System.currentTimeMillis()
             try {
-                val response = provider.chat(request.copy(model = config.model))
+                    val response = provider.chat(
+                        request.copy(
+                            model = config.model,
+                            maxTokens = config.maxTokens.takeIf { it > 0 }
+                                ?: AiProviderConfig.DEFAULT_MAX_TOKENS,
+                        ),
+                    )
                 usageManager.recordResponse(
                     providerId = provider.id,
                     model = config.model,
@@ -72,7 +73,6 @@ class AiRouter(
                     totalTokens = response.totalTokens,
                     latencyMs = response.latencyMs,
                     success = true,
-                    cost = null,
                 )
                 logger.log(
                     "chat",
@@ -91,7 +91,6 @@ class AiRouter(
                     totalTokens = null,
                     latencyMs = System.currentTimeMillis() - started,
                     success = false,
-                    cost = 0.0,
                 )
                 logger.log(
                     "chat",
@@ -146,7 +145,6 @@ class AiRouter(
 
     private fun sort(candidates: List<RankedProvider>, policy: AiRoutePolicy): List<RankedProvider> {
         return when (policy) {
-            AiRoutePolicy.CHEAPEST -> candidates.sortedBy { cheapScore(it) }
             AiRoutePolicy.FASTEST -> candidates.sortedBy {
                 it.provider.health.latencyMs ?: Long.MAX_VALUE
             }
@@ -156,15 +154,6 @@ class AiRouter(
             }
             else -> candidates.sortedByDescending { it.config.priority }
         }
-    }
-
-    private fun cheapScore(c: RankedProvider): Double {
-        val cost = com.chuishui.katago.ai.usage.AiCostTable.estimate(
-            c.config.model,
-            inputTokens = 300,
-            outputTokens = 100,
-        )
-        return cost
     }
 
     private fun errorClass(e: AiException): String = when (e) {

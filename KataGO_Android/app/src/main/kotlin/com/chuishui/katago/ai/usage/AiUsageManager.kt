@@ -10,7 +10,6 @@ data class AiUsageEntry(
     val inputTokens: Int = 0,
     val outputTokens: Int = 0,
     val totalTokens: Int = 0,
-    val estimatedCost: Double = 0.0,
     val latencyMs: Long = 0,
     val success: Boolean = true,
 ) {
@@ -35,7 +34,7 @@ data class AiUsageEntry(
 }
 
 /**
- * Tracks token usage / estimated cost in memory (bounded ring buffer).
+ * Tracks token usage and latency in memory (bounded ring buffer).
  * Enables today/month totals and per-provider / per-model breakdowns.
  */
 class AiUsageManager {
@@ -64,7 +63,6 @@ class AiUsageManager {
         totalTokens: Int?,
         latencyMs: Long,
         success: Boolean,
-        cost: Double? = null,
     ) {
         val input = inputTokens ?: 0
         val output = outputTokens ?: 0
@@ -75,7 +73,6 @@ class AiUsageManager {
                 inputTokens = input,
                 outputTokens = output,
                 totalTokens = totalTokens ?: (input + output),
-                estimatedCost = cost ?: AiCostTable.estimate(model, input, output),
                 latencyMs = latencyMs,
                 success = success,
             )
@@ -91,9 +88,6 @@ class AiUsageManager {
     fun todayTokens(): Int = synchronized(lock) { entries.filter { it.isToday }.sumOf { it.totalTokens } }
 
     fun monthTokens(): Int = synchronized(lock) { entries.filter { it.isThisMonth }.sumOf { it.totalTokens } }
-
-    fun totalEstimatedCostUsd(): Double =
-        synchronized(lock) { entries.sumOf { it.estimatedCost } }
 
     fun providerTokens(providerId: String): Int =
         synchronized(lock) { entries.filter { it.providerId == providerId }.sumOf { it.totalTokens } }

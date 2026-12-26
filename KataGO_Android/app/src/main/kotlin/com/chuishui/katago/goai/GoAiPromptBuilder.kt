@@ -40,8 +40,19 @@ object GoAiPromptBuilder {
         Mode.USER_QUESTION -> SYSTEM_BASE +
             "\n\n玩家（人类）执黑或执白由棋盘数据中的「玩家执」指明。回答时以玩家视角给出建议。" +
             "\n\n如果回答需要完整的棋盘落子情况，请在回答中输出一行：$GET_BOARD_MARKER" +
-            "（单独一行）。系统检测到后会自动把当前棋盘数据注入，你再继续回答。"
-        Mode.GLOBAL_ANALYSIS -> GLOBAL_SYSTEM_BASE
+            "（单独一行）。系统检测到后会自动把当前棋盘数据注入，你再继续回答。" +
+            "\n\n你可以调用以下工具获取实时对局数据，回答前按需使用：" +
+            "\n- get_katago_analysis：KataGo 对当前局面的总体分析（黑方胜率、目差、访问量、最佳着手）。" +
+            "\n- get_katago_candidates：KataGo 候选落点排行（访问量占比、胜率、目差、先验、utility、变化图）。" +
+            "\n- get_katago_pv：指定候选着的主变化图 PV。" +
+            "\n- get_board_state：当前完整棋盘与落子记录。" +
+            "\n- get_game_info：棋盘路数、手数、轮谁走、玩家执子、贴目、提子数及分析是否最新。" +
+            "\n- get_move_history：历史棋谱及每步记录到的黑方胜率。" +
+            "\n凡涉及当前胜率、形势判断、谁领先、推荐落点、候选点比较或后续变化，必须先调用对应工具，" +
+            "引用工具返回的数值与坐标，禁止自行估算或编造 KataGo 数据。工具返回 available=false 时，如实说明引擎分析尚未就绪。"
+        Mode.GLOBAL_ANALYSIS -> GLOBAL_SYSTEM_BASE +
+            "\n\n如需核对当前形势、胜率或 KataGo 候选点，可调用工具 get_katago_analysis、get_katago_candidates、" +
+            "get_katago_pv、get_board_state、get_game_info、get_move_history；未调用时不要把分析数据当成既定事实。"
         else -> SYSTEM_BASE
     }
 

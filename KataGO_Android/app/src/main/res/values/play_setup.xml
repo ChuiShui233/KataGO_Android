@@ -1,0 +1,14 @@
+<resources>
+    <string name="play_setup">Set up game</string>
+    <string name="play_side">Your color</string>
+    <string name="human_strength">Human SL · Playing strength</string>
+    <string name="human_style">Playing style</string>
+    <string name="human_modern">Modern amateur</string>
+    <string name="human_classic">Pre-AI amateur</string>
+    <string name="human_pro">Professional</string>
+    <string name="human_year">Reference year</string>
+    <string name="human_rank">Target rank</string>
+    <string name="human_kyu">%1$d kyu</string>
+    <string name="human_dan">%1$d dan</string>
+    <string name="human_hint">This profile guides the model. Search depth also affects actual strength.</string>
+</resources>

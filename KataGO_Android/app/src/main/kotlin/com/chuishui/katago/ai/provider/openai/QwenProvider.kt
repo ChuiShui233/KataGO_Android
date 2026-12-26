@@ -3,7 +3,7 @@ package com.chuishui.katago.ai.provider.openai
 import com.chuishui.katago.ai.model.AiCapabilities
 import com.chuishui.katago.ai.provider.AiHttpClient
 
-/** Alibaba Qwen / 通义千问 — OpenAI compatible endpoint. */
+/** Alibaba Qwen (Tongyi Qianwen) — OpenAI compatible endpoint. */
 class QwenProvider internal constructor(
     apiKey: String,
     baseUrl: String,
@@ -17,7 +17,7 @@ class QwenProvider internal constructor(
         apiKey = apiKey,
         defaultModel = defaultModel,
     ),
-    capabilities = AiCapabilities(),
+    capabilities = AiCapabilities(supportsToolCalling = true),
     httpClient = httpClient,
 ) {
     companion object {

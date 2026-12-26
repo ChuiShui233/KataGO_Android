@@ -14,13 +14,36 @@ void Setup::initializeSession(ConfigParser& cfg) {
   NeuralNet::globalInitialize();
 }
 
+PrintTreeOptions Setup::defaultLogSearchTreeOptions() {
+  return PrintTreeOptions().maxDepth(1).maxChildrenToShow(10);
+}
+
+PrintTreeOptions Setup::loadLogSearchTreeOptions(ConfigParser& cfg) {
+  PrintTreeOptions options = defaultLogSearchTreeOptions();
+  if(cfg.contains("logTreeMaxDepth"))
+    options = options.maxDepth(cfg.getInt("logTreeMaxDepth",1,1000000));
+  if(cfg.contains("logTreeMaxChildrenToShow"))
+    options = options.maxChildrenToShow(cfg.getInt("logTreeMaxChildrenToShow",1,1000000));
+  if(cfg.contains("logTreeMinVisitsToShow"))
+    options = options.minVisitsToShow(cfg.getInt64("logTreeMinVisitsToShow",(int64_t)0,(int64_t)1 << 50));
+  if(cfg.contains("logTreeMinVisitsToExpand"))
+    options = options.minVisitsToExpand(cfg.getInt64("logTreeMinVisitsToExpand",(int64_t)1,(int64_t)1 << 50));
+  if(cfg.contains("logTreeMaxPVDepth"))
+    options = options.maxPVDepth(cfg.getInt("logTreeMaxPVDepth",1,1000));
+  if(cfg.contains("logTreeShowAllRootChildren"))
+    options = options.showAllRootChildren(cfg.getBool("logTreeShowAllRootChildren"));
+  return options;
+}
+
 std::vector<std::string> Setup::getBackendPrefixes() {
   std::vector<std::string> prefixes;
   prefixes.push_back("cuda");
   prefixes.push_back("trt");
   prefixes.push_back("metal");
   prefixes.push_back("opencl");
+  prefixes.push_back("rocm");
   prefixes.push_back("eigen");
+  prefixes.push_back("onnx");
   prefixes.push_back("dummybackend");
   return prefixes;
 }
@@ -35,12 +58,13 @@ NNEvaluator* Setup::initializeNNEvaluator(
   int expectedConcurrentEvals,
   int defaultNNXLen,
   int defaultNNYLen,
-  int defaultMaxBatchSize,
+  MaxBatchSizeRequest maxBatchSizeRequest,
   bool defaultRequireExactNNLen,
   bool disableFP16,
-  setup_for_t setupFor
+  setup_for_t setupFor,
+  bool warmupForTiming
 ) {
-  vector<NNEvaluator*> nnEvals =
+  LoadedNNEvaluators nnEvals =
     initializeNNEvaluators(
       {nnModelName},
       {nnModelFile},
@@ -51,16 +75,47 @@ NNEvaluator* Setup::initializeNNEvaluator(
       expectedConcurrentEvals,
       defaultNNXLen,
       defaultNNYLen,
-      defaultMaxBatchSize,
+      maxBatchSizeRequest,
       defaultRequireExactNNLen,
       disableFP16,
-      setupFor
+      setupFor,
+      warmupForTiming
     );
-  testAssert(nnEvals.size() == 1);
-  return nnEvals[0];
+  testAssert(nnEvals.distinct.size() == 1);
+  return nnEvals.distinct[0];
 }
 
-vector<NNEvaluator*> Setup::initializeNNEvaluators(
+static string getCurrentBackendPrefix() {
+  #if defined(USE_CUDA_BACKEND)
+  return "cuda";
+  #elif defined(USE_TENSORRT_BACKEND)
+  return "trt";
+  #elif defined(USE_METAL_BACKEND)
+  return "metal";
+  #elif defined(USE_OPENCL_BACKEND)
+  return "opencl";
+  #elif defined(USE_ROCM_BACKEND)
+  return "rocm";
+  #elif defined(USE_EIGEN_BACKEND)
+  return "eigen";
+  #elif defined(USE_ONNX_BACKEND)
+  return "onnx";
+  #else
+  return "dummybackend";
+  #endif
+}
+
+void Setup::checkNNBufferFitsBoardSize(const NNEvaluator* nnEval, int maxBoardXSizeUsed, int maxBoardYSizeUsed) {
+  if(nnEval->getNNXLen() < maxBoardXSizeUsed || nnEval->getNNYLen() < maxBoardYSizeUsed)
+    throw StringError(
+      "Neural net buffer size " + Global::intToString(nnEval->getNNXLen()) + "x" + Global::intToString(nnEval->getNNYLen()) +
+      " for " + nnEval->getModelName() + " is smaller than the largest board size " +
+      Global::intToString(maxBoardXSizeUsed) + "x" + Global::intToString(maxBoardYSizeUsed) +
+      " in bSizes, start positions, or hint positions. Increase maxBoardSizeForNNBuffer or remove it from the config."
+    );
+}
+
+Setup::LoadedNNEvaluators Setup::initializeNNEvaluators(
   const vector<string>& nnModelNames,
   const vector<string>& nnModelFiles,
   const vector<string>& expectedSha256s,
@@ -70,28 +125,96 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
   int expectedConcurrentEvals,
   int defaultNNXLen,
   int defaultNNYLen,
-  int defaultMaxBatchSize,
+  MaxBatchSizeRequest maxBatchSizeRequest,
   bool defaultRequireExactNNLen,
   bool disableFP16,
-  setup_for_t setupFor
+  setup_for_t setupFor,
+  bool warmupForTiming
 ) {
-  vector<NNEvaluator*> nnEvals;
   testAssert(nnModelNames.size() == nnModelFiles.size());
   testAssert(expectedSha256s.size() == 0 || expectedSha256s.size() == nnModelFiles.size());
+  const int numIdxs = (int)nnModelFiles.size();
+  auto getExpectedSha256 = [&](int idx) { return expectedSha256s.size() > 0 ? expectedSha256s[idx] : string(); };
 
-  #if defined(USE_CUDA_BACKEND)
-  string backendPrefix = "cuda";
-  #elif defined(USE_TENSORRT_BACKEND)
-  string backendPrefix = "trt";
-  #elif defined(USE_METAL_BACKEND)
-  string backendPrefix = "metal";
-  #elif defined(USE_OPENCL_BACKEND)
-  string backendPrefix = "opencl";
-  #elif defined(USE_EIGEN_BACKEND)
-  string backendPrefix = "eigen";
-  #else
-  string backendPrefix = "dummybackend";
-  #endif
+  //Group the used config indices by model file, so that each model file is loaded once.
+  vector<int> usedIdxs;
+  vector<vector<int>> idxsByDistinct;
+  vector<int> distinctByIdx(numIdxs, -1);
+  for(int idx = 0; idx<numIdxs; idx++) {
+    if(nnModelFiles[idx].empty())
+      continue;
+    usedIdxs.push_back(idx);
+    for(size_t d = 0; d<idxsByDistinct.size(); d++) {
+      int firstIdx = idxsByDistinct[d][0];
+      if(nnModelFiles[firstIdx] == nnModelFiles[idx]) {
+        if(nnModelNames[firstIdx] != nnModelNames[idx] || getExpectedSha256(firstIdx) != getExpectedSha256(idx))
+          throw StringError("Model file " + nnModelFiles[idx] + " was given with different names or expected hashes");
+        distinctByIdx[idx] = (int)d;
+        break;
+      }
+    }
+    if(distinctByIdx[idx] < 0) {
+      distinctByIdx[idx] = (int)idxsByDistinct.size();
+      idxsByDistinct.push_back(vector<int>());
+    }
+    idxsByDistinct[distinctByIdx[idx]].push_back(idx);
+  }
+
+  //A config key to look up for a model. A per-model candidate stands for the keys prefix + idx + suffix, one for each
+  //config index idx. Any other candidate is the single key prefix, which applies to all models.
+  struct KeyCandidate {
+    string prefix;
+    string suffix;
+    bool perModel;
+    KeyCandidate(const char* key): prefix(key), suffix(), perModel(false) {}
+    KeyCandidate(const string& key): prefix(key), suffix(), perModel(false) {}
+    KeyCandidate(const string& p, const string& s, bool isPerModel): prefix(p), suffix(s), perModel(isPerModel) {}
+  };
+  //Returns the key to read for the evaluator shared by sharedIdxs: the first candidate that is set in the config, or the
+  //empty string if none are. Only that key is read, so that the other candidates are still reported as unused if set.
+  //A per-model candidate counts as set if it is set for any used index. Since config indices may share an evaluator,
+  //it must then be set for all used indices, with the same value for indices sharing an evaluator.
+  auto findFirstSetKey = [&](const vector<int>& sharedIdxs, const vector<KeyCandidate>& candidates) -> string {
+    for(const KeyCandidate& candidate: candidates) {
+      if(!candidate.perModel) {
+        if(cfg.contains(candidate.prefix))
+          return candidate.prefix;
+        continue;
+      }
+      auto keyFor = [&](int idx) { return candidate.prefix + Global::intToString(idx) + candidate.suffix; };
+      //Keys for unused indices, such as bots in a match that play no games, are fine to have and are ignored.
+      for(int idx = 0; idx<numIdxs; idx++) {
+        if(nnModelFiles[idx].empty() && cfg.contains(keyFor(idx)))
+          cfg.markKeyUsed(keyFor(idx));
+      }
+      bool anySet = false;
+      for(int idx: usedIdxs) {
+        if(cfg.contains(keyFor(idx)))
+          anySet = true;
+      }
+      if(!anySet)
+        continue;
+      for(int idx: usedIdxs) {
+        if(!cfg.contains(keyFor(idx)))
+          throw StringError(
+            "Config sets " + candidate.prefix + "<i>" + candidate.suffix + " for some model indices but not " + keyFor(idx) +
+            ". When there are multiple models, such as one per bot in a match, per-model keys must be set for all or none of them."
+          );
+      }
+      const string value = Global::trim(cfg.getString(keyFor(sharedIdxs[0])));
+      for(int idx: sharedIdxs) {
+        if(Global::trim(cfg.getString(keyFor(idx))) != value)
+          throw StringError(
+            "Config sets " + keyFor(sharedIdxs[0]) + " and " + keyFor(idx) + " to different values, but they use the same " +
+            "model file, which is loaded only once. They must have the same value."
+          );
+      }
+      return keyFor(sharedIdxs[0]);
+    }
+    return string();
+  };
+
+  string backendPrefix = getCurrentBackendPrefix();
 
   //Automatically flag keys that are for other backends as used so that we don't warn about unused keys
   //for those options
@@ -100,11 +223,21 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
       cfg.markAllKeysUsedWithPrefix(prefix);
   }
 
-  for(size_t i = 0; i<nnModelFiles.size(); i++) {
-    string idxStr = Global::uint64ToString(i);
-    const string& nnModelName = nnModelNames[i];
-    const string& nnModelFile = nnModelFiles[i];
-    const string& expectedSha256 = expectedSha256s.size() > 0 ? expectedSha256s[i]: "";
+  LoadedNNEvaluators result;
+  for(size_t d = 0; d<idxsByDistinct.size(); d++) {
+    const vector<int>& sharedIdxs = idxsByDistinct[d];
+    auto modelKey = [](const string& prefix, const string& suffix = string()) {
+      return KeyCandidate(prefix, suffix, true);
+    };
+    auto firstSetKey = [&](const vector<KeyCandidate>& candidates) {
+      return findFirstSetKey(sharedIdxs, candidates);
+    };
+    string idxsStr;
+    for(size_t k = 0; k<sharedIdxs.size(); k++)
+      idxsStr += (k > 0 ? "," : "") + Global::intToString(sharedIdxs[k]);
+    const string& nnModelName = nnModelNames[sharedIdxs[0]];
+    const string& nnModelFile = nnModelFiles[sharedIdxs[0]];
+    const string expectedSha256 = getExpectedSha256(sharedIdxs[0]);
 
     bool debugSkipNeuralNetDefault = (nnModelFile == "/dev/null");
     bool debugSkipNeuralNet =
@@ -115,61 +248,45 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
     int nnXLen = std::max(defaultNNXLen,2);
     int nnYLen = std::max(defaultNNYLen,2);
     if(setupFor != SETUP_FOR_DISTRIBUTED) {
-      if(cfg.contains("maxBoardXSizeForNNBuffer" + idxStr))
-        nnXLen = cfg.getInt("maxBoardXSizeForNNBuffer" + idxStr, 2, NNPos::MAX_BOARD_LEN);
-      else if(cfg.contains("maxBoardXSizeForNNBuffer"))
-        nnXLen = cfg.getInt("maxBoardXSizeForNNBuffer", 2, NNPos::MAX_BOARD_LEN);
-      else if(cfg.contains("maxBoardSizeForNNBuffer" + idxStr))
-        nnXLen = cfg.getInt("maxBoardSizeForNNBuffer" + idxStr, 2, NNPos::MAX_BOARD_LEN);
-      else if(cfg.contains("maxBoardSizeForNNBuffer"))
-        nnXLen = cfg.getInt("maxBoardSizeForNNBuffer", 2, NNPos::MAX_BOARD_LEN);
-
-      if(cfg.contains("maxBoardYSizeForNNBuffer" + idxStr))
-        nnYLen = cfg.getInt("maxBoardYSizeForNNBuffer" + idxStr, 2, NNPos::MAX_BOARD_LEN);
-      else if(cfg.contains("maxBoardYSizeForNNBuffer"))
-        nnYLen = cfg.getInt("maxBoardYSizeForNNBuffer", 2, NNPos::MAX_BOARD_LEN);
-      else if(cfg.contains("maxBoardSizeForNNBuffer" + idxStr))
-        nnYLen = cfg.getInt("maxBoardSizeForNNBuffer" + idxStr, 2, NNPos::MAX_BOARD_LEN);
-      else if(cfg.contains("maxBoardSizeForNNBuffer"))
-        nnYLen = cfg.getInt("maxBoardSizeForNNBuffer", 2, NNPos::MAX_BOARD_LEN);
+      const string xLenKey = firstSetKey({
+        modelKey("maxBoardXSizeForNNBuffer"), "maxBoardXSizeForNNBuffer", modelKey("maxBoardSizeForNNBuffer"), "maxBoardSizeForNNBuffer"
+      });
+      if(xLenKey.size() > 0)
+        nnXLen = cfg.getInt(xLenKey, 2, NNPos::MAX_BOARD_LEN);
+      const string yLenKey = firstSetKey({
+        modelKey("maxBoardYSizeForNNBuffer"), "maxBoardYSizeForNNBuffer", modelKey("maxBoardSizeForNNBuffer"), "maxBoardSizeForNNBuffer"
+      });
+      if(yLenKey.size() > 0)
+        nnYLen = cfg.getInt(yLenKey, 2, NNPos::MAX_BOARD_LEN);
     }
 
     bool requireExactNNLen = defaultRequireExactNNLen;
     if(setupFor != SETUP_FOR_DISTRIBUTED) {
-      if(cfg.contains("requireMaxBoardSize" + idxStr))
-        requireExactNNLen = cfg.getBool("requireMaxBoardSize" + idxStr);
-      else if(cfg.contains("requireMaxBoardSize"))
-        requireExactNNLen = cfg.getBool("requireMaxBoardSize");
+      const string requireKey = firstSetKey({modelKey("requireMaxBoardSize"), "requireMaxBoardSize"});
+      if(requireKey.size() > 0)
+        requireExactNNLen = cfg.getBool(requireKey);
     }
 
-    bool inputsUseNHWC = backendPrefix == "opencl" || backendPrefix == "trt" || backendPrefix == "metal" ? false : true;
-    if(cfg.contains(backendPrefix+"InputsUseNHWC"+idxStr))
-      inputsUseNHWC = cfg.getBool(backendPrefix+"InputsUseNHWC"+idxStr);
-    else if(cfg.contains("inputsUseNHWC"+idxStr))
-      inputsUseNHWC = cfg.getBool("inputsUseNHWC"+idxStr);
-    else if(cfg.contains(backendPrefix+"InputsUseNHWC"))
-      inputsUseNHWC = cfg.getBool(backendPrefix+"InputsUseNHWC");
-    else if(cfg.contains("inputsUseNHWC"))
-      inputsUseNHWC = cfg.getBool("inputsUseNHWC");
+    //ROCm defaults to NHWC inputs like CUDA: its compute layout is NHWC in the default FP16 path
+    //(transformers always, convnets on the archs where NHWC is faster), and unlike cuDNN, MIOpen
+    //cannot consume mismatched input/compute layouts for free - it costs a device transpose.
+    bool inputsUseNHWC = backendPrefix == "opencl" || backendPrefix == "trt" || backendPrefix == "metal" || backendPrefix == "onnx" ? false : true;
+    const string nhwcKey = firstSetKey({
+      modelKey(backendPrefix+"InputsUseNHWC"), modelKey("inputsUseNHWC"), backendPrefix+"InputsUseNHWC", "inputsUseNHWC"
+    });
+    if(nhwcKey.size() > 0)
+      inputsUseNHWC = cfg.getBool(nhwcKey);
 
     bool nnRandomize =
       setupFor == SETUP_FOR_DISTRIBUTED ? true :
       cfg.contains("nnRandomize") ? cfg.getBool("nnRandomize") :
       true;
 
-    string nnRandSeed;
-    if(setupFor == SETUP_FOR_DISTRIBUTED)
-      nnRandSeed = Global::uint64ToString(seedRand.nextUInt64());
-    else if(cfg.contains("nnRandSeed" + idxStr))
-      nnRandSeed = cfg.getString("nnRandSeed" + idxStr);
-    else if(cfg.contains("nnRandSeed"))
-      nnRandSeed = cfg.getString("nnRandSeed");
-    else
-      nnRandSeed = Global::uint64ToString(seedRand.nextUInt64());
-    logger.write("nnRandSeed" + idxStr + " = " + nnRandSeed);
+    const string nnRandSeedKey = setupFor == SETUP_FOR_DISTRIBUTED ? string() : firstSetKey({modelKey("nnRandSeed"), "nnRandSeed"});
+    const string nnRandSeed = nnRandSeedKey.size() > 0 ? cfg.getString(nnRandSeedKey) : Global::uint64ToString(seedRand.nextUInt64());
+    logger.write("nnRandSeed" + idxsStr + " = " + nnRandSeed);
 
 #ifndef USE_EIGEN_BACKEND
-    (void)expectedConcurrentEvals;
     cfg.markAllKeysUsedWithPrefix("numEigenThreadsPerModel");
     int numNNServerThreadsPerModel =
       cfg.contains("numNNServerThreadsPerModel") ? cfg.getInt("numNNServerThreadsPerModel",1,1024) : 1;
@@ -182,41 +299,16 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
 
     vector<int> gpuIdxByServerThread;
     for(int j = 0; j<numNNServerThreadsPerModel; j++) {
-      string threadIdxStr = Global::intToString(j);
-      if(cfg.contains(backendPrefix+"DeviceToUseModel"+idxStr+"Thread"+threadIdxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt(backendPrefix+"DeviceToUseModel"+idxStr+"Thread"+threadIdxStr,0,1023));
-      else if(cfg.contains(backendPrefix+"GpuToUseModel"+idxStr+"Thread"+threadIdxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt(backendPrefix+"GpuToUseModel"+idxStr+"Thread"+threadIdxStr,0,1023));
-      else if(cfg.contains("deviceToUseModel"+idxStr+"Thread"+threadIdxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt("deviceToUseModel"+idxStr+"Thread"+threadIdxStr,0,1023));
-      else if(cfg.contains("gpuToUseModel"+idxStr+"Thread"+threadIdxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt("gpuToUseModel"+idxStr+"Thread"+threadIdxStr,0,1023));
-      else if(cfg.contains(backendPrefix+"DeviceToUseModel"+idxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt(backendPrefix+"DeviceToUseModel"+idxStr,0,1023));
-      else if(cfg.contains(backendPrefix+"GpuToUseModel"+idxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt(backendPrefix+"GpuToUseModel"+idxStr,0,1023));
-      else if(cfg.contains("deviceToUseModel"+idxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt("deviceToUseModel"+idxStr,0,1023));
-      else if(cfg.contains("gpuToUseModel"+idxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt("gpuToUseModel"+idxStr,0,1023));
-      else if(cfg.contains(backendPrefix+"DeviceToUseThread"+threadIdxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt(backendPrefix+"DeviceToUseThread"+threadIdxStr,0,1023));
-      else if(cfg.contains(backendPrefix+"GpuToUseThread"+threadIdxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt(backendPrefix+"GpuToUseThread"+threadIdxStr,0,1023));
-      else if(cfg.contains("deviceToUseThread"+threadIdxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt("deviceToUseThread"+threadIdxStr,0,1023));
-      else if(cfg.contains("gpuToUseThread"+threadIdxStr))
-        gpuIdxByServerThread.push_back(cfg.getInt("gpuToUseThread"+threadIdxStr,0,1023));
-      else if(cfg.contains(backendPrefix+"DeviceToUse"))
-        gpuIdxByServerThread.push_back(cfg.getInt(backendPrefix+"DeviceToUse",0,1023));
-      else if(cfg.contains(backendPrefix+"GpuToUse"))
-        gpuIdxByServerThread.push_back(cfg.getInt(backendPrefix+"GpuToUse",0,1023));
-      else if(cfg.contains("deviceToUse"))
-        gpuIdxByServerThread.push_back(cfg.getInt("deviceToUse",0,1023));
-      else if(cfg.contains("gpuToUse"))
-        gpuIdxByServerThread.push_back(cfg.getInt("gpuToUse",0,1023));
-      else
-        gpuIdxByServerThread.push_back(-1);
+      const string threadStr = "Thread" + Global::intToString(j);
+      const string gpuKey = firstSetKey({
+        modelKey(backendPrefix+"DeviceToUseModel", threadStr), modelKey(backendPrefix+"GpuToUseModel", threadStr),
+        modelKey("deviceToUseModel", threadStr), modelKey("gpuToUseModel", threadStr),
+        modelKey(backendPrefix+"DeviceToUseModel"), modelKey(backendPrefix+"GpuToUseModel"),
+        modelKey("deviceToUseModel"), modelKey("gpuToUseModel"),
+        backendPrefix+"DeviceToUse"+threadStr, backendPrefix+"GpuToUse"+threadStr, "deviceToUse"+threadStr, "gpuToUse"+threadStr,
+        backendPrefix+"DeviceToUse", backendPrefix+"GpuToUse", "deviceToUse", "gpuToUse"
+      });
+      gpuIdxByServerThread.push_back(gpuKey.size() > 0 ? cfg.getInt(gpuKey,0,1023) : -1);
     }
 
     string homeDataDirOverride = loadHomeDataDirOverride(cfg);
@@ -227,21 +319,16 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
     // that don't read them, so no explicit mark-used is needed here.
 
     enabled_t useFP16Mode = enabled_t::Auto;
-    if(cfg.contains(backendPrefix+"UseFP16-"+idxStr))
-      useFP16Mode = cfg.getEnabled(backendPrefix+"UseFP16-"+idxStr);
-    else if(cfg.contains("useFP16-"+idxStr))
-      useFP16Mode = cfg.getEnabled("useFP16-"+idxStr);
-    else if(cfg.contains(backendPrefix+"UseFP16"))
-      useFP16Mode = cfg.getEnabled(backendPrefix+"UseFP16");
-    else if(cfg.contains("useFP16"))
-      useFP16Mode = cfg.getEnabled("useFP16");
+    const string fp16Key = firstSetKey({modelKey(backendPrefix+"UseFP16-"), modelKey("useFP16-"), backendPrefix+"UseFP16", "useFP16"});
+    if(fp16Key.size() > 0)
+      useFP16Mode = cfg.getEnabled(fp16Key);
 
     int forcedSymmetry = -1;
     if(setupFor != SETUP_FOR_DISTRIBUTED && cfg.contains("nnForcedSymmetry"))
       forcedSymmetry = cfg.getInt("nnForcedSymmetry",0,SymmetryHelpers::NUM_SYMMETRIES-1);
 
     logger.write(
-      "After dedups: nnModelFile" + idxStr + " = " + nnModelFile
+      "After dedups: nnModelFile" + idxsStr + " = " + nnModelFile
       + " useFP16 " + useFP16Mode.toString()
     );
 
@@ -249,6 +336,7 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
       cfg.contains("nnCacheSizePowerOfTwo") ? cfg.getInt("nnCacheSizePowerOfTwo", -1, 48) :
       setupFor == SETUP_FOR_GTP ? 20 :
       setupFor == SETUP_FOR_BENCHMARK ? 20 :
+      setupFor == SETUP_FOR_BENCHMARKNN ? 16 :
       setupFor == SETUP_FOR_DISTRIBUTED ? 19 :
       setupFor == SETUP_FOR_MATCH ? 21 :
       setupFor == SETUP_FOR_ANALYSIS ? 23 :
@@ -258,42 +346,68 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
       cfg.contains("nnMutexPoolSizePowerOfTwo") ? cfg.getInt("nnMutexPoolSizePowerOfTwo", -1, 24) :
       setupFor == SETUP_FOR_GTP ? 16 :
       setupFor == SETUP_FOR_BENCHMARK ? 16 :
+      setupFor == SETUP_FOR_BENCHMARKNN ? 12 :
       setupFor == SETUP_FOR_DISTRIBUTED ? 16 :
       setupFor == SETUP_FOR_MATCH ? 17 :
       setupFor == SETUP_FOR_ANALYSIS ? 17 :
       cfg.getInt("nnMutexPoolSizePowerOfTwo", -1, 24);
 
-#ifndef USE_EIGEN_BACKEND
+    // Turn what the caller knows (maxBatchSizeRequest) into a batch size the way this backend wants
+    // it (NeuralNet::getBatchPolicy), rather than having every call site bake in a formula that is
+    // only right for GPU backends.
+    const NeuralNet::BatchPolicy batchPolicy = NeuralNet::getBatchPolicy(cfg);
+
     int nnMaxBatchSize;
-    if(setupFor == SETUP_FOR_BENCHMARK || setupFor == SETUP_FOR_DISTRIBUTED) {
-      nnMaxBatchSize = defaultMaxBatchSize;
+    if(maxBatchSizeRequest.kind == MaxBatchSizeRequest::EXPLICIT_SIZE) {
+      // The caller already has an exact batch size in hand (a benchmark or test tool's own number),
+      // so no policy transform applies - not even CpuLocal's fixed size, since these tools exist
+      // precisely to measure or exercise a specific batch size.
+      nnMaxBatchSize = maxBatchSizeRequest.size;
+      if(nnMaxBatchSize <= 0 || nnMaxBatchSize > 65535)
+        throw StringError("Invalid explicit max batch size: " + Global::intToString(nnMaxBatchSize));
     }
-    else if(defaultMaxBatchSize > 0) {
-      nnMaxBatchSize =
-        cfg.contains("nnMaxBatchSize") ? cfg.getInt("nnMaxBatchSize", 1, 65536) :
-        defaultMaxBatchSize;
+    else if(batchPolicy == NeuralNet::BatchPolicy::CpuLocal) {
+      // Batching doesn't help this backend (see BatchPolicy::CpuLocal), so fix a small size that
+      // saves memory, ignoring both the request and anything the user specified for GPUs.
+      nnMaxBatchSize = 2;
+      cfg.markAllKeysUsedWithPrefix("nnMaxBatchSize");
+    }
+    else if(maxBatchSizeRequest.kind == MaxBatchSizeRequest::REQUIRE_FROM_CONFIG) {
+      // No default to fall back on, so the config has to say. Callers using this always pass a
+      // setupFor that does not force the request, so there is nothing to force here.
+      nnMaxBatchSize = cfg.getInt("nnMaxBatchSize", 1, 65535);
     }
     else {
-      nnMaxBatchSize = cfg.getInt("nnMaxBatchSize", 1, 65536);
+      int derived;
+      if(batchPolicy == NeuralNet::BatchPolicy::FixedShape) {
+        // Every batch gets padded up to this size, so overshooting wastes real arithmetic on every
+        // evaluation. Server threads sharing a device share its concurrency, hence dividing by the
+        // number of distinct devices rather than by the thread count.
+        const int numDevices = NeuralNet::getNumEffectiveDevices(cfg, gpuIdxByServerThread);
+        derived = computeFixedShapeMaxBatchSize(expectedConcurrentEvals, numDevices);
+      }
+      else if(maxBatchSizeRequest.kind == MaxBatchSizeRequest::FROM_CONCURRENCY_STRICT) {
+        // The caller means exactly the concurrency it gave.
+        derived = std::max(1, expectedConcurrentEvals);
+      }
+      else {
+        // Any batch size is fine here and larger ones amortize per-call overhead, so round up and
+        // keep a floor.
+        derived = std::max(8, ((expectedConcurrentEvals + 3) / 4) * 4);
+      }
+      // Same cap as an explicit nnMaxBatchSize, which the backends' kernels require.
+      derived = std::min(derived, 65535);
+
+      const bool forceRequest =
+        setupFor == SETUP_FOR_BENCHMARK || setupFor == SETUP_FOR_BENCHMARKNN || setupFor == SETUP_FOR_DISTRIBUTED;
+      nnMaxBatchSize =
+        (!forceRequest && cfg.contains("nnMaxBatchSize")) ? cfg.getInt("nnMaxBatchSize", 1, 65535) :
+        derived;
     }
-#else
-    //Large batches don't really help CPUs the way they do GPUs because a single CPU on its own is single-threaded
-    //and doesn't greatly benefit from having a bigger chunk of parallelizable work to do on the large scale.
-    //So we just fix a size here that isn't crazy and saves memory, completely ignore what the user would have
-    //specified for GPUs.
-    int nnMaxBatchSize = 2;
-    cfg.markAllKeysUsedWithPrefix("nnMaxBatchSize");
-    (void)defaultMaxBatchSize;
-#endif
 
     int defaultSymmetry = forcedSymmetry >= 0 ? forcedSymmetry : 0;
     if(disableFP16)
       useFP16Mode = enabled_t::False;
-
-    //Pre-warm lazily-compiled backend graphs (e.g. cuDNN SDPA plans for transformer models) when each
-    //server thread's handle is created, so the first searches aren't stalled. On by default.
-    bool disableWarmup =
-      cfg.contains("cudaDisableWarmup") ? cfg.getBool("cudaDisableWarmup") : false;
 
     NNEvaluator* nnEval = new NNEvaluator(
       nnModelName,
@@ -315,16 +429,40 @@ vector<NNEvaluator*> Setup::initializeNNEvaluators(
       nnRandSeed,
       (forcedSymmetry >= 0 ? false : nnRandomize),
       defaultSymmetry,
-      disableWarmup,
       cfg
     );
 
-    nnEval->spawnServerThreads();
+    nnEval->setWarmupForTiming(warmupForTiming);
 
-    nnEvals.push_back(nnEval);
+    // benchmarkPureForward drives compute handles itself, without server threads.
+    if(setupFor != SETUP_FOR_BENCHMARKNN)
+      nnEval->spawnServerThreads();
+
+    result.distinct.push_back(nnEval);
   }
 
-  return nnEvals;
+  result.byIdx.resize(numIdxs, NULL);
+  for(int idx = 0; idx<numIdxs; idx++) {
+    if(distinctByIdx[idx] >= 0)
+      result.byIdx[idx] = result.distinct[distinctByIdx[idx]];
+  }
+  return result;
+}
+
+int Setup::computeFixedShapeMaxBatchSize(int expectedConcurrentEvals, int numDevices) {
+  numDevices = std::max(1, numDevices);
+  const int perDevice = (expectedConcurrentEvals + numDevices - 1) / numDevices;
+  // The ONNX backend uses a floor of 2 rather than 1: batch size 1 makes OpenVINO's NPU inference
+  // produce nonfinite policy outputs (a provider bug, observed with OpenVINO 2026.2.1), and a 2-row
+  // batch costs low-thread-count configurations only a little on the other providers. On Metal a
+  // floor of 2 would pad every single evaluation to 2 rows when one or two search threads run,
+  // which costs much more there.
+#ifdef USE_ONNX_BACKEND
+  const int minBatchSize = 2;
+#else
+  const int minBatchSize = 1;
+#endif
+  return std::max(minBatchSize, (perDevice + 1) / 2);
 }
 
 int Setup::computeDefaultEigenBackendThreads(int expectedConcurrentEvals, Logger& logger) {
@@ -407,7 +545,7 @@ vector<SearchParams> Setup::loadParams(
 
   if(loadSingleConfigOnly) {
     if(numBots != 1)
-      throw ConfigParsingError("The config for this command cannot have numBots > 0");
+      throw ConfigParsingError("The config for this command cannot have numBots > 1");
   }
 
   for(int i = 0; i<numBots; i++) {
@@ -501,16 +639,14 @@ vector<SearchParams> Setup::loadParams(
     if(cfg.contains("fpuParentWeightByVisitedPolicy"+idxStr)) params.fpuParentWeightByVisitedPolicy = cfg.getBool("fpuParentWeightByVisitedPolicy"+idxStr);
     else if(cfg.contains("fpuParentWeightByVisitedPolicy"))   params.fpuParentWeightByVisitedPolicy = cfg.getBool("fpuParentWeightByVisitedPolicy");
     else                                                      params.fpuParentWeightByVisitedPolicy = (setupFor != SETUP_FOR_DISTRIBUTED);
-    if(params.fpuParentWeightByVisitedPolicy) {
-      if(cfg.contains("fpuParentWeightByVisitedPolicyPow"+idxStr)) params.fpuParentWeightByVisitedPolicyPow = cfg.getDouble("fpuParentWeightByVisitedPolicyPow"+idxStr, 0.0, 5.0);
-      else if(cfg.contains("fpuParentWeightByVisitedPolicyPow"))   params.fpuParentWeightByVisitedPolicyPow = cfg.getDouble("fpuParentWeightByVisitedPolicyPow",        0.0, 5.0);
-      else                                                         params.fpuParentWeightByVisitedPolicyPow = 2.0;
-    }
-    else {
-      if(cfg.contains("fpuParentWeight"+idxStr)) params.fpuParentWeight = cfg.getDouble("fpuParentWeight"+idxStr,        0.0, 1.0);
-      else if(cfg.contains("fpuParentWeight"))   params.fpuParentWeight = cfg.getDouble("fpuParentWeight",        0.0, 1.0);
-      else                                       params.fpuParentWeight = 0.0;
-    }
+    //The search uses only one of these two, depending on fpuParentWeightByVisitedPolicy. Both are read regardless, so
+    //that either can be set, for example via kata-set-param, before switching to it.
+    if(cfg.contains("fpuParentWeightByVisitedPolicyPow"+idxStr)) params.fpuParentWeightByVisitedPolicyPow = cfg.getDouble("fpuParentWeightByVisitedPolicyPow"+idxStr, 0.0, 5.0);
+    else if(cfg.contains("fpuParentWeightByVisitedPolicyPow"))   params.fpuParentWeightByVisitedPolicyPow = cfg.getDouble("fpuParentWeightByVisitedPolicyPow",        0.0, 5.0);
+    else                                                         params.fpuParentWeightByVisitedPolicyPow = 2.0;
+    if(cfg.contains("fpuParentWeight"+idxStr)) params.fpuParentWeight = cfg.getDouble("fpuParentWeight"+idxStr, 0.0, 1.0);
+    else if(cfg.contains("fpuParentWeight"))   params.fpuParentWeight = cfg.getDouble("fpuParentWeight",        0.0, 1.0);
+    else                                       params.fpuParentWeight = 0.0;
 
     if(cfg.contains("policyOptimism"+idxStr)) params.policyOptimism = cfg.getDouble("policyOptimism"+idxStr, 0.0, 1.0);
     else if(cfg.contains("policyOptimism"))   params.policyOptimism = cfg.getDouble("policyOptimism",        0.0, 1.0);
@@ -651,6 +787,9 @@ vector<SearchParams> Setup::loadParams(
     if(cfg.contains("alwaysComputePassAliveUnderSuicideRules"+idxStr)) params.alwaysComputePassAliveUnderSuicideRules = cfg.getEnabled("alwaysComputePassAliveUnderSuicideRules"+idxStr);
     else if(cfg.contains("alwaysComputePassAliveUnderSuicideRules"))   params.alwaysComputePassAliveUnderSuicideRules = cfg.getEnabled("alwaysComputePassAliveUnderSuicideRules");
     else                                                               params.alwaysComputePassAliveUnderSuicideRules = enabled_t::Auto;
+    if(cfg.contains("excludeTerritoryAdjacentToAtari"+idxStr)) params.excludeTerritoryAdjacentToAtari = cfg.getEnabled("excludeTerritoryAdjacentToAtari"+idxStr);
+    else if(cfg.contains("excludeTerritoryAdjacentToAtari"))   params.excludeTerritoryAdjacentToAtari = cfg.getEnabled("excludeTerritoryAdjacentToAtari");
+    else                                                       params.excludeTerritoryAdjacentToAtari = enabled_t::Auto;
     //Controlled by GTP directly, not used in any other mode
     params.avoidMYTDaggerHackPla = C_EMPTY;
     if(cfg.contains("wideRootNoise"+idxStr)) params.wideRootNoise = cfg.getDouble("wideRootNoise"+idxStr, 0.0, 5.0);
@@ -671,6 +810,17 @@ vector<SearchParams> Setup::loadParams(
     if(cfg.contains("playoutDoublingAdvantagePla"+idxStr)) params.playoutDoublingAdvantagePla = parsePlayer("playoutDoublingAdvantagePla",cfg.getString("playoutDoublingAdvantagePla"+idxStr));
     else if(cfg.contains("playoutDoublingAdvantagePla"))   params.playoutDoublingAdvantagePla = parsePlayer("playoutDoublingAdvantagePla",cfg.getString("playoutDoublingAdvantagePla"));
     else                                                   params.playoutDoublingAdvantagePla = C_EMPTY;
+
+    {
+      const string key = cfg.contains("visitCapContempt"+idxStr) ? "visitCapContempt"+idxStr : "visitCapContempt";
+      if(cfg.contains(key)) params.visitCapContempt = cfg.getInt64(key, (int64_t)0, (int64_t)1 << 50);
+      else                  params.visitCapContempt = 0;
+      if(params.visitCapContempt == 1)
+        throw StringError(key + " must be 0 or at least 2");
+    }
+    if(cfg.contains("visitCapContemptPla"+idxStr)) params.visitCapContemptPla = parsePlayer("visitCapContemptPla",cfg.getString("visitCapContemptPla"+idxStr));
+    else if(cfg.contains("visitCapContemptPla"))   params.visitCapContemptPla = parsePlayer("visitCapContemptPla",cfg.getString("visitCapContemptPla"));
+    else                                           params.visitCapContemptPla = C_EMPTY;
 
     if(cfg.contains("avoidRepeatedPatternUtility"+idxStr)) params.avoidRepeatedPatternUtility = cfg.getDouble("avoidRepeatedPatternUtility"+idxStr, -3.0, 3.0);
     else if(cfg.contains("avoidRepeatedPatternUtility"))   params.avoidRepeatedPatternUtility = cfg.getDouble("avoidRepeatedPatternUtility", -3.0, 3.0);
@@ -948,6 +1098,8 @@ Rules Setup::loadSingleRules(
 
   if(loadKomi) {
     rules.komi = cfg.getFloat("komi",Rules::MIN_USER_KOMI,Rules::MAX_USER_KOMI);
+    if(!Rules::komiIsIntOrHalfInt(rules.komi))
+      throw IOError("komi must be an integer or half-integer in config file " + cfg.getFileName());
   }
 
   return rules;
@@ -982,6 +1134,14 @@ vector<pair<set<string>,set<string>>> Setup::getMutexKeySets() {
   vector<pair<set<string>,set<string>>> mutexKeySets = {
     std::make_pair<set<string>,set<string>>(
     {"rules"},{"koRule","scoringRule","multiStoneSuicideLegal","taxRule","hasButton","whiteBonusPerHandicapStone","friendlyPassOk","whiteHandicapBonus"}
+    ),
+    //The analysis engine accepts numSearchThreadsPerAnalysisThread as an alias for numSearchThreads
+    std::make_pair<set<string>,set<string>>(
+    {"numSearchThreads"},{"numSearchThreadsPerAnalysisThread"}
+    ),
+    //whiteBonusPerHandicapStone is the legacy form of whiteHandicapBonus
+    std::make_pair<set<string>,set<string>>(
+    {"whiteHandicapBonus"},{"whiteBonusPerHandicapStone"}
     ),
   };
   return mutexKeySets;

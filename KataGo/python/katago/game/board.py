@@ -15,6 +15,9 @@ class Board:
     WHITE = 2
     WALL = 3
 
+    #Same limit as the C++ ladder search. Pathological ladders can otherwise take millions of nodes.
+    MAX_LADDER_SEARCH_NODE_BUDGET = 25000
+
     ZOBRIST_STONE = [[],[],[],[]]
     ZOBRIST_PLA = []
 
@@ -214,6 +217,32 @@ class Board:
             return False
         return True
 
+    #Returns (lowerBound, upperBound) on the number of liberties a new stone placed here would have.
+    #Same as getBoundNumLibertiesAfterPlay in the C++.
+    def get_bound_liberties_after_play(self,pla,loc):
+        opp = Board.get_opp(pla)
+        numImmediateLibs = 0 #empty spaces adjacent
+        numCaps = 0 #number of adjacent directions in which we will capture
+        potentialLibsFromCaps = 0 #Total number of stones we're capturing (possibly with multiplicity)
+        numConnectionLibs = 0 #Sum over friendly groups connected to of their libs-1
+        maxConnectionLibs = 0 #Max over friendly groups connected to of their libs-1
+        for i in range(4):
+            adj = loc + self.adj[i]
+            if self.board[adj] == Board.EMPTY:
+                numImmediateLibs += 1
+            elif self.board[adj] == opp:
+                head = self.group_head[adj]
+                if self.group_liberty_count[head] == 1:
+                    numCaps += 1
+                    potentialLibsFromCaps += int(self.group_stone_count[head])
+            elif self.board[adj] == pla:
+                connLibs = int(self.group_liberty_count[self.group_head[adj]]) - 1
+                numConnectionLibs += connLibs
+                maxConnectionLibs = max(maxConnectionLibs, connLibs)
+        lowerBound = numCaps + max(maxConnectionLibs, numImmediateLibs)
+        upperBound = numImmediateLibs + potentialLibsFromCaps + numConnectionLibs
+        return (lowerBound, upperBound)
+
     #Returns the number of liberties a new stone placed here would have, or maxLibs if it would be >= maxLibs.
     def get_liberties_after_play(self,pla,loc,maxLibs):
         opp = Board.get_opp(pla)
@@ -324,6 +353,86 @@ class Board:
         #Clear any ko restrictions
         self.simple_ko_point = None
 
+
+    #SGF setup (AB/AW/AE) must be applied with one of the two methods below, never with a sequence of set_stone
+    #calls. Setup is simultaneous and does not capture, but set_stone captures as each stone goes down, so a node
+    #whose stones are added in an unlucky order can wrongly capture a group. These mirror Board::setStonesFailIfNoLibs
+    #and Board::setStonesTolerant in cpp/game/board.cpp, which KataGo's SGF reader (cpp/dataio/sgf.cpp) uses.
+    #katago/game/sgfsetup.py turns an SGF node into the placements list in the same order as the C++ reader.
+
+    def set_stones_fail_if_no_libs(self,placements):
+        """Applies placements, a list of (loc, color) with color EMPTY, BLACK or WHITE, all at once. Returns False
+        and leaves the board unchanged if a location repeats or if any group would be left without liberties."""
+        locs = [loc for loc, _ in placements]
+        if len(set(locs)) != len(locs):
+            return False
+        colors = np.copy(self.board)
+        for loc, color in placements:
+            if color not in (Board.EMPTY, Board.BLACK, Board.WHITE) or not self.is_on_board(loc):
+                return False
+            colors[loc] = color
+        if self._zero_liberty_stones(colors):
+            return False
+        self._rebuild_from_colors(colors)
+        return True
+
+    def set_stones_tolerant(self,placements):
+        """Overlays placements, a list of (loc, color), in order (a later entry for the same location wins), then
+        removes every stone of every group left without liberties, all at once (so two touching opposing groups that
+        both have none are both removed). Off-board locations are ignored. Returns the number of stones removed."""
+        colors = np.copy(self.board)
+        for loc, color in placements:
+            if color in (Board.EMPTY, Board.BLACK, Board.WHITE) and self.is_on_board(loc):
+                colors[loc] = color
+        dead = self._zero_liberty_stones(colors)
+        for loc in dead:
+            colors[loc] = Board.EMPTY
+        self._rebuild_from_colors(colors)
+        return len(dead)
+
+    def _zero_liberty_stones(self,colors):
+        dead = []
+        seen = set()
+        for y in range(self.y_size):
+            for x in range(self.x_size):
+                start = self.loc(x,y)
+                if colors[start] not in (Board.BLACK, Board.WHITE) or start in seen:
+                    continue
+                stack = [start]
+                chain = [start]
+                seen.add(start)
+                has_liberty = False
+                while stack:
+                    loc = stack.pop()
+                    for dloc in self.adj:
+                        adj = loc + dloc
+                        if colors[adj] == Board.EMPTY:
+                            has_liberty = True
+                        elif colors[adj] == colors[start] and adj not in seen:
+                            seen.add(adj)
+                            stack.append(adj)
+                            chain.append(adj)
+                if not has_liberty:
+                    dead.extend(chain)
+        return dead
+
+    def _rebuild_from_colors(self,colors):
+        #colors must have no zero-liberty group, so adding the stones one at a time to an empty board never captures.
+        fresh = Board((self.x_size,self.y_size))
+        for y in range(self.y_size):
+            for x in range(self.x_size):
+                loc = self.loc(x,y)
+                if colors[loc] in (Board.BLACK, Board.WHITE):
+                    fresh.add_unsafe(colors[loc],loc)
+        assert np.array_equal(fresh.board,colors)
+        self.board = fresh.board
+        self.group_head = fresh.group_head
+        self.group_stone_count = fresh.group_stone_count
+        self.group_liberty_count = fresh.group_liberty_count
+        self.group_next = fresh.group_next
+        self.group_prev = fresh.group_prev
+        self.zobrist = fresh.zobrist
+        self.simple_ko_point = None
 
     #Play a stone at the given location, with non-superko legality checking and updating the pla and simple ko point
     #Single stone suicide is disallowed but suicide is allowed, to support rule sets and sgfs that have suicide
@@ -731,7 +840,7 @@ class Board:
 
             #Zero out all the stuff
             self.board[loc] = Board.EMPTY
-            self.zobrist ^= Board.ZOBRIST_STONE[opp][loc]
+            self.zobrist ^= Board.ZOBRIST_STONE[pla][loc]
             self.group_head[loc] = 0
             self.group_next[loc] = 0
             self.group_prev[loc] = 0
@@ -917,13 +1026,14 @@ class Board:
         pla = self.board[loc]
         opp = Board.get_opp(pla)
 
-        arrSize = self.x_size * self.y_size * 2 #A bit bigger due to paranoia about recaptures making the sequence longer.
+        arrSize = self.x_size * self.y_size * 3 // 2 + 1 #A bit bigger due to paranoia about recaptures making the sequence longer.
 
         #Stack for the search. These are lists of possible moves to search at each level of the stack
         moveLists = [[] for i in range(arrSize)]
         moveListCur = [0 for i in range(arrSize)] #Current move list idx searched, equal to -1 if list has not been generated.
         records = [None for i in range(arrSize)] #Records so that we can undo moves as we search back up.
         stackIdx = 0
+        searchNodeCount = 0
 
         moveLists[0] = []
         moveListCur[0] = -1
@@ -949,6 +1059,23 @@ class Board:
                 assert(stackIdx == -1)
                 self.simple_ko_point = saved_simple_ko_point
                 return returnValue
+
+            #If we hit a total node count limit, then just assume it doesn't work.
+            #This must be checked before anything else that can return up a level, so that it triggers right after
+            #the move that used up the budget, when no move has been made yet at the current level.
+            if searchNodeCount >= Board.MAX_LADDER_SEARCH_NODE_BUDGET:
+                stackIdx -= 1
+                while stackIdx >= 0:
+                    self.undo(records[stackIdx])
+                    stackIdx -= 1
+                self.simple_ko_point = saved_simple_ko_point
+                return False
+            #If we hit the stack limit, just consider it a failed ladder.
+            if stackIdx >= arrSize-1:
+                returnValue = False
+                returnedFromDeeper = True
+                stackIdx -= 1
+                continue
 
             isDefender = (defenderFirst and (stackIdx % 2) == 0) or (not defenderFirst and (stackIdx % 2) == 1)
 
@@ -994,7 +1121,30 @@ class Board:
                 if isDefender:
                     moveLists[stackIdx] = []
                     self.findLibertyGainingCaptures(loc,moveLists[stackIdx])
+                    numCaptureMoves = len(moveLists[stackIdx])
                     self.findLiberties(loc,moveLists[stackIdx])
+
+                    #The defender group has exactly one liberty. findLiberties skips points already in the list, so the
+                    #lone liberty is the last element unless it is also one of the capturing moves.
+                    if len(moveLists[stackIdx]) > numCaptureMoves:
+                        loneLiberty = moveLists[stackIdx][-1]
+                    else:
+                        libsBuf = []
+                        self.findLiberties(loc,libsBuf)
+                        loneLiberty = libsBuf[0]
+                    (lowerBoundLibs,upperBoundLibs) = self.get_bound_liberties_after_play(pla,loneLiberty)
+                    #Defender immediately wins if there are provably enough libs
+                    if lowerBoundLibs >= 3:
+                        returnValue = False
+                        returnedFromDeeper = True
+                        stackIdx -= 1
+                        continue
+                    #Attacker immediately wins if defender has not enough libs and there are no alternatives
+                    if len(moveLists[stackIdx]) == 1 and upperBoundLibs <= 1:
+                        returnValue = True
+                        returnedFromDeeper = True
+                        stackIdx -= 1
+                        continue
                 else:
                     moveLists[stackIdx] = []
                     self.findLiberties(loc,moveLists[stackIdx])
@@ -1016,7 +1166,7 @@ class Board:
                     #a large finite number of ko threats. But it's better than nothing.
                     if libs0 == 0 and libs1 == 0 and self.wouldBeKoCapture(move0,opp) and self.wouldBeKoCapture(move1,opp) :
                         if self.get_liberties_after_play(pla,move0,3) <= 2 and self.get_liberties_after_play(pla,move1,3) <= 2:
-                            if self.hasLibertyGainingCaptures(loc):
+                            if not self.hasLibertyGainingCaptures(loc):
                                 returnValue = True
                                 returnedFromDeeper = True
                                 stackIdx -= 1
@@ -1101,6 +1251,7 @@ class Board:
 
             #Play and record the move!
             records[stackIdx] = self.playRecordedUnsafe(p,move)
+            searchNodeCount += 1
 
             #And recurse to the next level
             stackIdx += 1
@@ -1121,7 +1272,7 @@ class Board:
                     if result[loc] == Board.EMPTY:
                         result[loc] = self.board[loc]
 
-    def calculateNonDameTouchingArea(self, result, keepTerritories, keepStones, isMultiStoneSuicideLegal):
+    def calculateNonDameTouchingArea(self, result, keepTerritories, keepStones, excludeTerritoryAdjacentToAtari, isMultiStoneSuicideLegal):
         #First, just compute basic area.
         basicArea = [Board.EMPTY for i in range(self.arrsize)]
         for i in range(self.arrsize):
@@ -1142,7 +1293,21 @@ class Board:
                 for x in range(self.x_size):
                     loc = self.loc(x,y)
                     if basicArea[loc] != Board.EMPTY and basicArea[loc] != self.board[loc]:
-                        result[loc] = basicArea[loc]
+                        #If excludeTerritoryAdjacentToAtari (rules version 3), empty points adjacent to a chain in
+                        #atari (e.g. unfilled ko mouths in seki) don't count. Otherwise, under territory scoring
+                        #with TaxRule NONE, possession of an unfillable ko mouth in a seki would be worth a point,
+                        #resulting in pass fights over such kos.
+                        #Note: only chains of the territory owner's own color block the territory (e.g. ko
+                        #stones, or the group whose eye is its last liberty). Chains of the opposing color in
+                        #atari (e.g. dead throw-in stones within pass-alive territory) deliberately do not.
+                        bordersChainInAtari = False
+                        if excludeTerritoryAdjacentToAtari and self.board[loc] == Board.EMPTY:
+                            for i in range(4):
+                                adj = loc + self.adj[i]
+                                if self.board[adj] == basicArea[loc] and self.num_liberties(adj) == 1:
+                                    bordersChainInAtari = True
+                        if not bordersChainInAtari:
+                            result[loc] = basicArea[loc]
 
         if keepStones:
             for y in range(self.y_size):
@@ -1362,9 +1527,10 @@ class Board:
         #Mark result with territory
         for i in range(numRegions):
             head = regionHeads[i]
+            #Pass-alive territory and safe big territories are marked unconditionally. They may overwrite points the
+            #opponent marked earlier as unsafe big territory surrounded by stones that are pass-dead here.
             shouldMark = numInternalSpacesMax2[i] <= 1 and atLeastOnePla and not bordersNonPassAlivePlaByHead[head]
             shouldMark = shouldMark or (safeBigTerritories and atLeastOnePla and not containsOpp[i] and not bordersNonPassAlivePlaByHead[head])
-            shouldMark = shouldMark or (unsafeBigTerritories and atLeastOnePla and not containsOpp[i])
 
             if shouldMark:
                 cur = head
@@ -1373,13 +1539,22 @@ class Board:
                     cur = nextEmptyOrOpp[cur]
                     if cur == head:
                         break
+            #Unsafe big territories are marked only where the opponent has not already claimed the points.
+            elif unsafeBigTerritories and atLeastOnePla and not containsOpp[i]:
+                cur = head
+                while(True):
+                    if result[cur] == Board.EMPTY:
+                        result[cur] = pla
+                    cur = nextEmptyOrOpp[cur]
+                    if cur == head:
+                        break
 
     def calculateNonDameTouchingAreaHelper(self, basicArea, result):
         queue = [Board.PASS_LOC for i in range(self.arrsize)]
 
         #Iterate through all the regions that players own via area scoring and mark
-        #all the ones that are touching dame
-        isDameTouching = [False for i in range(self.arrsize)]
+        #all the ones that are touching dame OR that contain an atari stone
+        isSeki = [False for i in range(self.arrsize)]
 
         queueHead = 0
         queueTail = 0
@@ -1392,15 +1567,17 @@ class Board:
         for y in range(self.y_size):
             for x in range(self.x_size):
                 loc = self.loc(x,y)
-                if basicArea[loc] != Board.EMPTY and not isDameTouching[loc]:
-                    #Touches dame?
-                    if((self.board[loc+ADJ0] == Board.EMPTY and basicArea[loc+ADJ0] == Board.EMPTY) or
+                if basicArea[loc] != Board.EMPTY and not isSeki[loc]:
+                    #Stone of player owning the area is in atari? Treat as seki.
+                    #Touches dame? Treat as seki.
+                    if((self.board[loc] == basicArea[loc] and self.num_liberties(loc) == 1) or
+                       (self.board[loc+ADJ0] == Board.EMPTY and basicArea[loc+ADJ0] == Board.EMPTY) or
                        (self.board[loc+ADJ1] == Board.EMPTY and basicArea[loc+ADJ1] == Board.EMPTY) or
                        (self.board[loc+ADJ2] == Board.EMPTY and basicArea[loc+ADJ2] == Board.EMPTY) or
                        (self.board[loc+ADJ3] == Board.EMPTY and basicArea[loc+ADJ3] == Board.EMPTY)):
 
                         pla = basicArea[loc]
-                        isDameTouching[loc] = True
+                        isSeki[loc] = True
                         queue[queueTail] = loc
                         queueTail += 1
                         while queueHead != queueTail:
@@ -1411,20 +1588,20 @@ class Board:
                             #Look all around it, floodfill
                             for j in range(4):
                                 adj = nextLoc + self.adj[j]
-                                if basicArea[adj] == pla and not isDameTouching[adj]:
-                                    isDameTouching[adj] = True
+                                if basicArea[adj] == pla and not isSeki[adj]:
+                                    isSeki[adj] = True
                                     queue[queueTail] = adj
                                     queueTail += 1
 
         queueHead = 0
         queueTail = 0
 
-        #Now, walk through and copy all non-dame-touching basic areas into the result counting
+        #Now, walk through and copy all non-seki-touching basic areas into the result counting
         #how many there are.
         for y in range(self.y_size):
             for x in range(self.x_size):
                 loc = self.loc(x,y)
-                if basicArea[loc] != Board.EMPTY and not isDameTouching[loc] and result[loc] != basicArea[loc]:
+                if basicArea[loc] != Board.EMPTY and not isSeki[loc] and result[loc] != basicArea[loc]:
                     pla = basicArea[loc]
                     result[loc] = basicArea[loc]
                     queue[queueTail] = loc

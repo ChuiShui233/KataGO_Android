@@ -1,0 +1,20 @@
+<resources>
+    <string name="search_status_inline">%1$s · 후보 %2$d · 탐색 %3$s회</string>
+    <string name="undo_confirm_title">무르기를 하시겠습니까?</string>
+    <string name="undo_confirm_message">최근 두 수를 되돌리고 해당 분석을 삭제합니다.</string>
+    <string name="undo_confirm_dont_ask">이 대국에서는 다시 묻지 않기</string>
+    <string name="pass_confirm_title">패스를 하시겠습니까?</string>
+    <string name="pass_confirm_message">패스하면 상대에게 차례가 넘어갑니다. 연속 두 번 패스하면 대국이 끝납니다.</string>
+    <string name="auto_save_label">자동 저장</string>
+    <string name="auto_save_hint">대국 중 설정한 간격마다 복구 지점을 자동 저장합니다. 수동 저장은 별도로 보관됩니다.</string>
+    <string name="auto_save_interval_label">자동 저장 간격</string>
+    <string name="auto_save_interval_hint">복구 지점을 자동 저장할 간격을 수로 지정합니다 (1~20수, 1이면 매 수 저장).</string>
+    <plurals name="auto_save_interval_value">
+        <item quantity="other">%1$d수마다</item>
+    </plurals>
+    <string name="manual_saves_count">수동 저장 (%1$d)</string>
+    <string name="auto_saves_count">자동 저장 (%1$d)</string>
+    <string name="no_auto_saves">아직 자동 저장이 없습니다</string>
+    <string name="board_animations_label">바둑판 애니메이션</string>
+    <string name="board_animations_hint">착수와 탐색 힌트에 전환 애니메이션을 표시합니다. 끄면 돌이 즉시 나타나고 착수도 곧바로 엔진에 전달됩니다.</string>
+</resources>
