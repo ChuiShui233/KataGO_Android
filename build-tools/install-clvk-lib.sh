@@ -53,5 +53,5 @@ size() { ls -l "$1" | awk '{print $5}'; }
 echo "size: $(size "$DEST") bytes"
 
 echo
-if [ -d "$ROOT/KataGO_Android" ]; then echo "next: cd $ROOT/KataGO_Android && ./build.sh assembleDebug"
-else echo "next: cd $ROOT/kataA && ./build.sh assembleDebug"; fi
+if [ -d "$ROOT/KataGO_Android" ]; then echo "next: cd $ROOT/KataGO_Android && ./gradlew assembleDebug"
+else echo "next: cd $ROOT/KataGO_Android && ./gradlew assembleDebug"; fi

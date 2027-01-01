@@ -13,6 +13,9 @@ data class AiGlobalSettings(
     val showAiPlan: Boolean = false,
     /** When true, never ask the model to reason (no reasoning_effort sent). */
     val disableReasoning: Boolean = false,
+    /** Extra user instructions, applied only when [customPromptEnabled] is true. */
+    val customPrompt: String = "",
+    val customPromptEnabled: Boolean = false,
 ) {
     enum class AutoAnalysisMode(val label: String) {
         OFF("off"),
@@ -20,4 +23,7 @@ data class AiGlobalSettings(
         IMPORTANT_MISTAKES("important"),
         AGGRESSIVE("aggressive"),
     }
+
+    fun effectiveCustomPrompt(): String =
+        if (customPromptEnabled) AiCustomPrompt.normalize(customPrompt) else ""
 }

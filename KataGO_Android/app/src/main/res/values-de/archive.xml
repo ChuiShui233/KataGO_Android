@@ -1,0 +1,16 @@
+<resources>
+    <string name="archive_search">Partietitel suchen</string>
+    <string name="archive_favorites">Favoriten</string>
+    <string name="archive_select">Auswahl</string>
+    <string name="archive_title">Bibliothek (%1$d)</string>
+    <string name="archive_error">Fehler beim Lesen oder Schreiben. Speicherplatz und Berechtigungen prüfen.</string>
+    <string name="archive_exported">SGF exportiert</string>
+    <string name="archive_edit">Partie bearbeiten</string>
+    <string name="archive_open">Speichern und öffnen</string>
+    <string name="archive_export">SGF exportieren</string>
+    <string name="archive_player">Meine Farbe</string>
+    <string name="archive_neither">Zuschauer</string>
+    <string name="archive_delete">Löschen (%1$d)</string>
+    <string name="archive_delete_confirm">Die %1$d ausgewählten Partien aus der Bibliothek entfernen? Gespeicherte Partien, Notizen und Analysedaten bleiben erhalten.</string>
+    <string name="archive_deleted">%1$d Partien gelöscht</string>
+</resources>

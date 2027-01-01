@@ -1,0 +1,24 @@
+<resources>
+    <string name="report_capture">取り</string>
+    <string name="report_captured">次の手で取られた</string>
+    <string name="report_atari">アタリ</string>
+    <string name="report_self_atari">自己アタリ</string>
+    <string name="report_direction">第一候補と離れた手</string>
+    <string name="report_turn">勝率逆転</string>
+    <string name="report_match">第一候補</string>
+    <string name="report_points">損失目数</string>
+    <string name="report_rate">勝率低下</string>
+    <string name="report_other">実戦の手</string>
+    <string name="report_samples">評価した手数</string>
+    <string name="report_match_rate">AI 一致率</string>
+    <string name="report_avg_rate">平均勝率損失</string>
+    <string name="report_avg_points">平均損失目数</string>
+    <string name="report_good">好手</string>
+    <string name="report_phases">段階別のミス / 評価手数</string>
+    <string name="report_limits">前後とも探索 32 回以上の手のみ。損失は前後の局面から推定し、段階は盤の大きさで概算。第一候補はミスとしません。</string>
+    <string name="report_mistakes">ミス一覧</string>
+    <string name="report_lead">目差 · 黒＋ 白−</string>
+    <string name="report_white">白の勝率</string>
+    <string name="report_jump">タップで移動</string>
+    <string-array name="report_severity"><item>通常</item><item>要注意</item><item>疑問手</item><item>悪手</item><item>大悪手</item></string-array>
+</resources>

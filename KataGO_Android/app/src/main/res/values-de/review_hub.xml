@@ -1,0 +1,13 @@
+<resources>
+    <string name="hub_report">Partiebericht</string>
+    <string name="hub_coach">KI-Trainer</string>
+    <string name="hub_notes">Notizen</string>
+    <string name="hub_branches">SGF-Varianten</string>
+    <string name="hub_mainline">Hauptvariante</string>
+    <string name="hub_redo">Neu analysieren</string>
+    <string name="hub_redo_hint">Ergebnisse für dieses Modell und Suchbudget ersetzen? Andere Konfigurationen bleiben erhalten.</string>
+    <string name="hub_training">Training und Fortschritt</string>
+    <string name="hub_private">Lokal gespeichert · Kein Versand an den KI-Trainer</string>
+    <string name="hub_group_risk">Gruppenrisiko · Kontrolle gekippt</string>
+    <string name="hub_dense_shape">Dichte Form · mindestens drei eigene Nachbarn</string>
+</resources>

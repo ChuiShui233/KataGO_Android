@@ -1,0 +1,21 @@
+<resources>
+    <string name="rc_title">Review coach</string>
+    <string name="rc_level">Explanation level</string>
+    <string name="rc_auto">Auto-summary after full analysis</string>
+    <string name="rc_privacy">Sends positions or key moves, engine data, level and any questions with recent chat to your configured AI providers. Fees may apply. Names, files and notes are not attached. Do not enter private information.</string>
+    <string name="rc_consent">Send this request? Explanations are saved locally; chat is temporary.</string>
+    <string name="rc_auto_consent">Automatically send every completed review for a summary until switched off? Summaries are saved locally.</string>
+    <string name="rc_move">Move</string>
+    <string name="rc_summary">Summary</string>
+    <string name="rc_setup">Enable AI and configure a provider in Settings. Local analysis is still available.</string>
+    <string name="rc_need_move">Analyze this move with KataGo first.</string>
+    <string name="rc_need_all">Run a full KataGo analysis first.</string>
+    <string name="rc_error">No response. Check your AI settings and retry.</string>
+    <string name="rc_generate">Generate</string>
+    <string-array name="rc_levels">
+        <item>Plain language</item>
+        <item>Beginner</item>
+        <item>Intermediate</item>
+        <item>Advanced</item>
+    </string-array>
+</resources>

@@ -1,0 +1,33 @@
+<resources>
+    <string name="note_edit">Edit</string>
+    <string name="note_preview">Preview</string>
+    <string name="note_empty_preview">Nothing to preview yet. Switch to Edit to write a note.</string>
+    <string name="note_placeholder">Write a note in Markdown…</string>
+    <string name="note_markdown_hint">Markdown: headings, bold, italic, lists, quotes, code and links</string>
+    <string name="note_saved_count">Saved notes (%1$d)</string>
+    <string name="note_ai_title">AI move notes</string>
+    <string name="note_ai_subtitle">Generate Markdown note suggestions from analyzed positions, preview them, then add all or selected notes. Existing notes are never replaced.</string>
+    <string name="note_ai_need_full">Finish the full-game KataGo analysis first to generate per-move notes.</string>
+    <string name="note_ai_scope_key">Key moves (%1$d)</string>
+    <string name="note_ai_scope_all">All moves (%1$d)</string>
+    <string name="note_ai_no_key">No key moves identified. Choose All moves to create notes for every move.</string>
+    <string name="note_ai_generating">Generating…</string>
+    <string name="note_ai_generate">Generate move notes</string>
+    <string name="note_ai_progress">Batch %1$d / %2$d</string>
+    <string name="note_ai_consent">Send the analyzed move, candidate and evaluation data for the selected scope to the configured AI provider? This may incur provider charges. Notes are only written locally after you preview and confirm.</string>
+    <string name="note_ai_preview_title">Review AI note suggestions</string>
+    <string name="note_ai_preview_hint">Choose All or individual notes, then confirm. Suggestions for moves that already have notes are appended below the original text with a separator.</string>
+    <string name="note_ai_partial">%1$d notes returned for %2$d requested moves. You can add the available suggestions.</string>
+    <string name="note_ai_select_all">Select all</string>
+    <string name="note_ai_clear_selection">Clear</string>
+    <string name="note_ai_will_append">Existing note · will append</string>
+    <string name="note_ai_add_selected">Add selected (%1$d)</string>
+    <string name="note_ai_added">Added %1$d AI notes. Your original notes were preserved.</string>
+    <string name="note_ai_nothing_added">Nothing added: suggestions already exist or would exceed the note length limit.</string>
+    <string name="note_ai_section">AI Coach notes</string>
+    <string name="note_ai_invalid_response">The AI response could not be read as move notes. Please try again.</string>
+    <string name="note_ai_add_all">Add all (%1$d)</string>
+    <string name="note_ai_regenerate">Regenerate</string>
+    <string name="note_ai_view">View suggestions (%1$d)</string>
+    <string name="note_delete_confirm">Delete the %1$d selected notes? This cannot be undone.</string>
+</resources>

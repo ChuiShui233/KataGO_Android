@@ -1,0 +1,13 @@
+<resources>
+    <string name="hub_report">整盘报告</string>
+    <string name="hub_coach">AI 教练</string>
+    <string name="hub_notes">棋步笔记</string>
+    <string name="hub_branches">棋谱分支</string>
+    <string name="hub_mainline">实战主线</string>
+    <string name="hub_redo">重新分析整盘</string>
+    <string name="hub_redo_hint">替换当前模型和搜索预算的分析结果？其他配置的结果将保留。</string>
+    <string name="hub_training">错题训练与成长</string>
+    <string name="hub_private">本机自动保存 · 不发送给 AI 教练</string>
+    <string name="hub_group_risk">死活风险 · 相连棋子归属反转</string>
+    <string name="hub_dense_shape">棋形紧凑 · 紧邻至少三颗己子</string>
+</resources>

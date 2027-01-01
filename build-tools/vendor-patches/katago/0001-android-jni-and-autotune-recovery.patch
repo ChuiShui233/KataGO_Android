@@ -1018,7 +1018,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..fb8e3dff44c9a2b5b3b59ab8571a81c0195e6402
 --- /dev/null
 +++ b/cpp/neuralnet/opencltuning_recovery.cpp
-@@ -0,0 +1,1059 @@
+@@ -0,0 +1,1061 @@
 +#include "../neuralnet/opencltuning_recovery.h"
 +
 +#include <cstdio>
@@ -1757,7 +1757,9 @@ index 0000000000000000000000000000000000000000..fb8e3dff44c9a2b5b3b59ab8571a81c0
 +State::~State() {}
 +
 +void State::log(const std::string& msg) const {
-+  if(logFn_) logFn_("[AutotuneRecovery] " + msg);
++  // The caller's LogFn wrapper adds the "[AutotuneRecovery] " tag (see opencltuner.cpp).
++  // Prefixing here as well would duplicate it in every state log line.
++  if(logFn_) logFn_(msg);
 +}
 +
 +std::string State::checkpointPath(const std::string& dir) { return dir + "/" + CHECKPOINT_FILENAME; }
@@ -2078,7 +2080,6 @@ index 0000000000000000000000000000000000000000..fb8e3dff44c9a2b5b3b59ab8571a81c0
 +}
 +
 +}  // namespace OpenCLTuningRecovery
-\ No newline at end of file
 diff --git a/cpp/neuralnet/opencltuning_recovery.h b/cpp/neuralnet/opencltuning_recovery.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..35053b8d3bc558c9cd7059c0053d3f4f183ca917

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">KataGO</string>
-    <string name="app_subtitle">安卓上的 KataGo</string>
     <string name="models_title">模型</string>
     <string name="models_empty">在 Download/KataGO-AOS/model 中未找到模型</string>
     <string name="action_import">导入模型</string>
@@ -20,7 +19,6 @@
     <string name="log_saved">日志已保存到：%1$s</string>
     <string name="board_size">棋盘大小</string>
     <string name="model_colon">模型：%1$s</string>
-    <string name="winrate">胜率</string>
     <string name="thinking">思考中…</string>
     <string name="pass">虚着</string>
     <string name="undo">悔棋</string>
@@ -33,11 +31,8 @@
     <string name="exit_game_confirm_close">留下</string>
     <string name="you_play_black">你执黑</string>
     <string name="you_play_white">你执白</string>
-    <string name="engine_play">引擎正在下 %1$s</string>
     <string name="your_move">轮到你</string>
-    <string name="last_engine_move">引擎着法：%1$s</string>
     <string name="game_over">对局结束</string>
-    <string name="resigned">认输</string>
     <string name="you_won">你赢了！</string>
     <string name="you_lost">你输了</string>
     <string name="game_draw">平局</string>
@@ -47,17 +42,11 @@
     <string name="opponent_resigned">对手认输了。</string>
     <string name="play_again">再来一局</string>
     <string name="back_home">返回主界面</string>
-    <string name="about">关于</string>
     <string name="about_text">KataGO——使用 Fluent UI for Android 编写的 KataGo 客户端。\n\n模型目录：/storage/emulated/0/Download/KataGO-AOS/model\n</string>
     <string name="about_subtitle">Jetpack Compose + Fluent UI · 内置 KataGo 引擎 · AI 对话讲解</string>
     <string name="about_version">版本 %1$s (%2$d)</string>
     <string name="about_package">包名 %1$s</string>
     <string name="about_build">构建 · %1$s · arm64-v8a</string>
-    <string name="about_copy">复制</string>
-    <string name="about_copied">已复制</string>
-    <string name="about_company_title">出品</string>
-    <string name="about_company_name">广州吹水网络有限公司</string>
-    <string name="about_author">作者 — 吹水明月</string>
     <string name="about_engine_title">引擎</string>
     <string name="about_engine_desc">KataGo 1.19.0 · OpenCL (clvk/Vulkan)</string>
     <string name="about_stack_title">技术栈</string>
@@ -73,7 +62,6 @@
     <string name="about_github_follow_hint">开源项目 — 关注 @ChuiShui233 获取更新</string>
     <string name="about_github_star_text">喜欢 KataGO？欢迎到 GitHub 给项目点个 Star 支持一下！</string>
     <string name="about_github_visit">访问</string>
-    <string name="about_github_star">Star</string>
     <string name="about_license_title">致谢</string>
     <string name="about_license_desc">KataGo 与 clvk 遵循各自开源协议，Fluent UI 为 MIT 协议。</string>
     <string name="about_open">打开</string>
@@ -110,21 +98,16 @@
     <string name="personalization_bg_set">背景已设置</string>
     <string name="personalization_overlay">遮罩明暗</string>
     <string name="personalization_board_alpha">棋盘不透明度</string>
-    <string name="personalization_card_alpha">卡片透明度</string>
     <string name="engine_label">引擎</string>
     <string name="engine_auto">自动</string>
     <string name="engine_gpu">GPU</string>
     <string name="engine_cpu">CPU</string>
     <string name="engine_hint_auto">优先 GPU，失败自动回退 CPU</string>
-    <string name="engine_hint_gpu">强制 GPU（无 OpenCL 时会失败）</string>
     <string name="engine_hint_cpu">始终使用 CPU</string>
     <string name="force_gpu_label">强制使用 GPU</string>
     <string name="force_gpu_hint">始终使用 OpenCL 引擎,即使上次崩溃后已被禁用也强制重试。在没有厂商 OpenCL 驱动的设备上,配合导入的 clvk libOpenCL.so 使用。</string>
     <string name="engine_hint_gpu_disabled">已禁用 GPU：上次 GPU 启动崩溃，为保证兼容性改用 CPU 计算。</string>
     <string name="engine_hint_gpu_requires_clvk">GPU 需要先导入 clvk libOpenCL.so。请先在下方向导入后再启用 GPU 对局。</string>
-    <string name="engine_status">引擎：%1$s · 系统 OpenCL：%2$s</string>
-    <string name="opencl_yes">可用</string>
-    <string name="opencl_no">缺失</string>
     <string name="visits_label">每手搜索量（visits）</string>
     <string name="max_time_label">每手最大思考时长（秒）</string>
     <string name="threads_label">搜索线程数</string>
@@ -190,17 +173,12 @@
     <string name="theme_hint_dark">始终使用深色主题</string>
     <string name="language_label">语言</string>
     <string name="language_system">跟随系统</string>
-    <string name="language_hint">切换语言后应用将重启</string>
     <string name="cap_black">黑方提子：%1$d</string>
     <string name="cap_white">白方提子：%1$d</string>
-    <string name="ai_winrate">引擎胜率</string>
     <string name="ai_moves_score">手数：%1$d · %2$s</string>
     <string name="lead_ahead">领先 %1$s 目</string>
     <string name="lead_behind">落后 %1$s 目</string>
     <string name="lead_even">持平</string>
-    <string name="board_19">19</string>
-    <string name="board_13">13</string>
-    <string name="board_9">9</string>
     <string name="side_black">黑</string>
     <string name="side_white">白</string>
     <string name="player_name">你</string>
@@ -223,6 +201,7 @@
     <string name="net_download_fail">下载失败：%1$s</string>
     <string name="net_deleted">已删除：%1$s</string>
     <string name="net_rating">ELO %1$d · %2$s</string>
+    <string name="net_human_desc">Human SL · 基于人类棋谱训练</string>
     <string name="net_all">全部</string>
     <string name="save_game">保存</string>
     <string name="load_game">加载棋局</string>
@@ -230,10 +209,8 @@
     <string name="game_loaded">棋局已加载</string>
     <string name="no_saved_game">没有找到存档</string>
     <string name="save_failed">保存失败：%1$s</string>
-    <string name="load_failed">加载失败：%1$s</string>
     <string name="select_save">选择存档</string>
     <string name="save_item">%1$s · %2$d 手 · %3$s</string>
-    <string name="save_max_reached">已达存档上限，最旧存档已被覆盖</string>
     <string name="ai_status_available">可用</string>
     <string name="ai_status_not_configured">未配置</string>
     <string name="ai_status_rate_limited">已限流</string>
@@ -264,7 +241,6 @@
     <string name="ai_ask">问 AI</string>
     <string name="ai_analyzing">AI 分析中…</string>
     <string name="ai_analysis_failed">分析失败：%1$s</string>
-    <string name="ai_cached">（缓存）</string>
     <string name="ai_ask_placeholder">问 AI 关于当前局面…</string>
     <string name="ai_config_title">配置 AI 提供商</string>
     <string name="ai_enable_provider">启用此提供商</string>
@@ -300,7 +276,6 @@
     <string name="ai_disable_reasoning_hint">不要求模型先思考，所有模式下直接给出回答。</string>
     <string name="ai_show_ai_plan">显示 KataGo 搜索过程</string>
     <string name="ai_show_ai_plan_hint">实时以半透明棋子显示所有返回的候选：首选绿色，其余蓝色。开启手数后，各候选显示搜索访问占比，非胜率或最终落子概率。</string>
-    <string name="search_candidates_summary">候选 %1$d · 搜索访问 %2$s</string>
     <string name="search_pass_share">虚着：%1$s</string>
     <string name="ai_provider_list">提供商列表</string>
     <string name="ai_add_provider">添加提供商</string>
@@ -313,10 +288,13 @@
     <string name="ai_protocol_openai">OpenAI 兼容接口</string>
     <string name="ai_protocol_anthropic">Anthropic Claude 原生接口</string>
     <string name="ai_protocol_gemini">Google Gemini 原生接口</string>
+    <string name="ai_protocol_cloudflare">Cloudflare Workers AI 接口</string>
+    <string name="ai_cf_hint">使用 Cloudflare Workers AI 的 OpenAI 兼容接口。请创建带 Workers AI 权限的 API 令牌；Account ID 可在 Workers AI 概览页查看。</string>
+    <string name="ai_cf_model_placeholder">@cf/meta/llama-3.3-70b-instruct-fp8-fast</string>
+    <string name="ai_cf_account_label">Cloudflare Account ID（或完整 Base URL）。</string>
+    <string name="ai_cf_account_placeholder">32 位 Account ID，或 https://.../accounts/&lt;id&gt;/ai/v1</string>
     <string name="ai_required_fields">请先填写提供商名称、Base URL 和使用的模型ID。</string>
     <string name="onboarding_title">KataGO</string>
-    <string name="onboarding_subtitle">内置 KataGo 引擎与云端 AI 解说的围棋客户端。</string>
-    <string name="onboarding_get_started">开始使用</string>
     <string name="onboarding_next">下一步</string>
     <string name="onboarding_vulkan_title">安装 Vulkan 驱动</string>
     <string name="onboarding_vulkan_subtitle">KataGO 通过 clvk（Vulkan）OpenCL 库使用 GPU。</string>
@@ -360,4 +338,21 @@
     <string name="visit_cap_thread_warning">当前上限相对 %1$d 个搜索线程并不算高，适当提高上限建模会更准确。</string>
     <string name="visit_cap_off">0（关闭）</string>
     <string name="visit_cap_badge">对手上限 %1$d</string>
+    <string name="board_hide_other_buttons_label">对局时隐藏棋盘的其他按钮</string>
+    <string name="board_hide_other_buttons_hint">开启后，对局界面只保留棋盘和全屏按钮，其余按钮与面板都会隐藏；关闭即可恢复。</string>
+    <string name="fullscreen_enter">全屏</string>
+    <string name="fullscreen_exit">退出全屏</string>
+    <string name="fullscreen_reset_zoom">重置缩放 · %1$d%%</string>
+    <string name="force_gpu_fp16_label">强制 GPU 使用 FP16 计算（实验性）</string>
+    <string name="force_gpu_fp16_hint">开启后，下一局启动 OpenCL GPU 引擎时会写入 openclUseFP16 = true，即使 GPU 默认未启用 FP16 也强制使用 FP16 计算；关闭后不再写入，由 KataGo 调优结果自动决定。下次对局生效。实验性功能，可能导致计算精度下降或部分 GPU 兼容性问题；原本默认启用 FP16 的调优不受影响。</string>
+    <string name="custom_analysis_params_label">使用自定义参数文件（实验性）</string>
+    <string name="custom_analysis_params_hint">开启后，对局与复盘直接使用外置存储中的参数文件 %1$s，下方滑块将被禁用且不再生效；文件不存在时会自动生成默认参数文件。下次对局生效，实验性功能。</string>
+    <string name="custom_analysis_params_create_failed">无法创建自定义参数文件：%1$s</string>
+    <string name="custom_tuning_params_label">使用自定义调优参数（实验性）</string>
+    <string name="custom_tuning_params_hint">开启后自动将当前 OpenCL 调优文件复制到外置存储 %1$s，GPU 对局通过 openclTunerFile 使用该文件；若没有调优文件可在下方导入。下次对局生效，实验性功能，调优文件不匹配可能导致 GPU 变慢或崩溃。</string>
+    <string name="custom_tuning_ready">当前使用自定义调优文件：%1$s</string>
+    <string name="custom_tuning_missing">未找到调优文件：%1$s。请先完成一次 GPU 自动调优，或导入调优文件。</string>
+    <string name="custom_tuning_import">导入调优文件</string>
+    <string name="custom_tuning_import_done">已导入调优文件</string>
+    <string name="custom_tuning_import_failed">导入调优文件失败：%1$s</string>
 </resources>

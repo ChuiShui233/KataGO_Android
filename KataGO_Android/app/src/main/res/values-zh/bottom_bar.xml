@@ -1,0 +1,4 @@
+<resources>
+    <string name="nav_opacity">底部导航栏不透明度</string>
+    <string name="nav_blur">底部导航栏模糊半径</string>
+</resources>

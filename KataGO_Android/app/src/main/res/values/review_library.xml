@@ -1,0 +1,15 @@
+<resources>
+    <string name="review_import">Import SGF</string>
+    <string name="review_import_error">Could not read the game. Choose an SGF file up to 2 MB with a main line on a 9×9, 13×13 or 19×19 board.</string>
+    <string name="review_single">Analyze this move</string>
+    <string name="review_all">Analyze full game</string>
+    <string name="review_lead">Black’s score difference: %1$+.1f points</string>
+    <string name="review_best">Recommended: %1$s</string>
+    <string name="review_meta">Board size: %1$d · Komi: %2$s · %3$s</string>
+    <string name="review_progress">Positions analyzed: %1$d / %2$d</string>
+    <string name="review_complete">Complete</string>
+    <string name="review_budget">Visits: %1$d</string>
+    <string name="review_missing">Not enough moves or analysis data</string>
+    <string name="review_bad_save">Invalid saved game data</string>
+    <string name="review_loading">Loading review data…</string>
+</resources>

@@ -8,6 +8,8 @@ data class PersonalizationSettings(
     val overlayAlpha: Float = 0.55f,
     val boardAlpha: Float = 1f,
     val blurRadius: Float = 0f,
+    val navOpacity: Int = 78,
+    val navBlur: Int = 16,
     /** Outer spacing kept around the game board, in dp. */
     val boardSpacing: Float = DEFAULT_BOARD_SPACING,
 ) {
@@ -19,6 +21,8 @@ data class PersonalizationSettings(
             .putFloat("personalization_overlay_alpha", overlayAlpha)
             .putFloat("personalization_board_alpha", boardAlpha)
             .putFloat("personalization_blur_radius", blurRadius)
+            .putInt("nav_opacity", navOpacity.coerceIn(0, 100))
+            .putInt("nav_blur", navBlur.coerceIn(0, 32))
             .putFloat("personalization_board_spacing", normalizeBoardSpacing(boardSpacing))
             .apply()
     }
@@ -38,6 +42,8 @@ data class PersonalizationSettings(
                 overlayAlpha = prefs.getFloat("personalization_overlay_alpha", 0.55f),
                 boardAlpha = prefs.getFloat("personalization_board_alpha", 1f),
                 blurRadius = prefs.getFloat("personalization_blur_radius", 0f),
+                navOpacity = prefs.getInt("nav_opacity", 78).coerceIn(0, 100),
+                navBlur = prefs.getInt("nav_blur", 16).coerceIn(0, 32),
                 boardSpacing = normalizeBoardSpacing(
                     prefs.getFloat("personalization_board_spacing", DEFAULT_BOARD_SPACING)
                 ),

@@ -1,0 +1,24 @@
+<resources>
+    <string name="report_capture">따냄</string>
+    <string name="report_captured">다음 수에 잡힘</string>
+    <string name="report_atari">단수</string>
+    <string name="report_self_atari">자충으로 한 집 남음</string>
+    <string name="report_direction">첫 추천과 먼 수</string>
+    <string name="report_turn">승률 역전</string>
+    <string name="report_match">첫 추천과 일치</string>
+    <string name="report_points">집 손실</string>
+    <string name="report_rate">승률 하락</string>
+    <string name="report_other">실전 수</string>
+    <string name="report_samples">평가한 수</string>
+    <string name="report_match_rate">AI 일치율</string>
+    <string name="report_avg_rate">평균 승률 손실</string>
+    <string name="report_avg_points">평균 집 손실</string>
+    <string name="report_good">주요 호수</string>
+    <string name="report_phases">단계별 실수 / 평가한 수</string>
+    <string name="report_limits">전후 각각 32회 이상 탐색한 수만 집계합니다. 손실은 전후 추정치이며 단계는 판 크기로 구분합니다. 첫 추천은 실수에서 제외됩니다.</string>
+    <string name="report_mistakes">실수 목록</string>
+    <string name="report_lead">집 차이 · 흑＋ 백−</string>
+    <string name="report_white">백 승률</string>
+    <string name="report_jump">탭하여 이동</string>
+    <string-array name="report_severity"><item>정상</item><item>주의</item><item>의심수</item><item>악수</item><item>대악수</item></string-array>
+</resources>

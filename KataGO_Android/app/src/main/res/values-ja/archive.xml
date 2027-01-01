@@ -1,0 +1,16 @@
+<resources>
+    <string name="archive_search">棋譜名を検索</string>
+    <string name="archive_favorites">お気に入り</string>
+    <string name="archive_select">複数選択</string>
+    <string name="archive_title">棋譜一覧 (%1$d)</string>
+    <string name="archive_error">棋譜を読み書きできません。権限と空き容量を確認してください。</string>
+    <string name="archive_exported">SGF を書き出しました</string>
+    <string name="archive_edit">棋譜を編集</string>
+    <string name="archive_open">保存して開く</string>
+    <string name="archive_export">SGF を書き出す</string>
+    <string name="archive_player">自分の色</string>
+    <string name="archive_neither">観戦</string>
+    <string name="archive_delete">削除 (%1$d)</string>
+    <string name="archive_delete_confirm">選択した %1$d 局を棋譜一覧から削除しますか？元の対局の保存データ、メモ、解析データは保持されます。</string>
+    <string name="archive_deleted">%1$d 局を削除しました</string>
+</resources>

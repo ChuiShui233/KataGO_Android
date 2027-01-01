@@ -1,0 +1,14 @@
+<resources>
+    <string name="ai_custom_prompt_title">カスタムプロンプト</string>
+    <string name="ai_custom_prompt_hint">対局解説、全体解析、復盤コーチ、Q&amp;A に、口調・用語・重点などの要望を追加します。事実に基づくルールと出力形式は置き換えられません。</string>
+    <string name="ai_custom_prompt_enable">カスタムプロンプトを有効にする</string>
+    <string name="ai_custom_prompt_placeholder">例：短く平易な日本語で説明し、まず着手の意図を述べ、次に実践的な学習のヒントを一つ示してください。</string>
+    <string name="ai_custom_prompt_save">プロンプトを保存</string>
+    <string name="ai_custom_prompt_saved">保存しました。新しい AI リクエストにこの指示が使われます。</string>
+    <string name="ai_custom_prompt_reset">デフォルトに戻す</string>
+    <string name="ai_custom_prompt_empty">プロンプトが空のため、追加の指示は付加されません。</string>
+    <string name="ai_custom_prompt_active">有効です。要望のみ追加され、事実と出力形式のルールは引き続き適用されます。</string>
+    <string name="rc_custom_prompt_hint">解説のスタイルを調整したい場合は「設定 → AI アシスタント → カスタムプロンプト」で設定できます。</string>
+    <string name="ai_custom_prompt_count">%1$d / %2$d</string>
+    <string name="ai_custom_prompt_privacy">有効にすると、この文章は AI リクエストとともに選択したプロバイダーへ送信されます。パスワードや API キーなどの機密情報を入力しないでください。</string>
+</resources>

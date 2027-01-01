@@ -1,0 +1,13 @@
+<resources>
+    <string name="hub_report">Game report</string>
+    <string name="hub_coach">AI coach</string>
+    <string name="hub_notes">Notes</string>
+    <string name="hub_branches">SGF lines</string>
+    <string name="hub_mainline">Main line</string>
+    <string name="hub_redo">Reanalyze game</string>
+    <string name="hub_redo_hint">Replace the results for this model and search budget? Other configurations are kept.</string>
+    <string name="hub_training">Practice &amp; progress</string>
+    <string name="hub_private">Saved on this device · Not sent to the coach</string>
+    <string name="hub_group_risk">Group at risk · ownership reversal</string>
+    <string name="hub_dense_shape">Dense shape · three or more friendly neighbors</string>
+</resources>

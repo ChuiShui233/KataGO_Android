@@ -1,0 +1,16 @@
+<resources>
+    <string name="archive_search">Search by game title</string>
+    <string name="archive_favorites">Favorites</string>
+    <string name="archive_select">Select</string>
+    <string name="archive_title">Library (%1$d)</string>
+    <string name="archive_error">Cannot read or write the game. Check storage permissions and available space.</string>
+    <string name="archive_exported">SGF exported</string>
+    <string name="archive_edit">Edit game</string>
+    <string name="archive_open">Save and open</string>
+    <string name="archive_export">Export SGF</string>
+    <string name="archive_player">I played</string>
+    <string name="archive_neither">Neither</string>
+    <string name="archive_delete">Delete (%1$d)</string>
+    <string name="archive_delete_confirm">Remove the %1$d selected games from the review library? The original saved games, notes and analysis data are kept.</string>
+    <string name="archive_deleted">Deleted %1$d games</string>
+</resources>

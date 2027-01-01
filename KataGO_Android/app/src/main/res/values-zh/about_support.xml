@@ -1,0 +1,11 @@
+<resources>
+    <string name="about_support_title">支持作者</string>
+    <string name="about_support_hint">如果觉得好用，欢迎扫码赞赏，感谢你的支持！</string>
+    <string name="about_support_note">赞赏全凭自愿，不影响任何功能。</string>
+    <string name="about_qq_title">QQ 交流群</string>
+    <string name="about_qq_group">群号：%1$s</string>
+    <string name="about_qq_hint">点击链接加入官方吹水闲聊群。</string>
+    <string name="about_qq_join">加入群聊</string>
+    <string name="about_qq_copy">复制群号</string>
+    <string name="about_qq_copied">已复制群号</string>
+</resources>

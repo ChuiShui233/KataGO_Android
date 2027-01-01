@@ -1,0 +1,24 @@
+<resources>
+    <string name="report_capture">Schlagzug</string>
+    <string name="report_captured">Im Folgezug geschlagen</string>
+    <string name="report_atari">Atari</string>
+    <string name="report_self_atari">Selbst-Atari</string>
+    <string name="report_direction">Weit vom Favoriten</string>
+    <string name="report_turn">Führungswechsel</string>
+    <string name="report_match">Erste Wahl</string>
+    <string name="report_points">Punktverlust</string>
+    <string name="report_rate">Gewinnrate gesunken</string>
+    <string name="report_other">Gespielter Zug</string>
+    <string name="report_samples">Bewertete Züge</string>
+    <string name="report_match_rate">KI-Trefferquote</string>
+    <string name="report_avg_rate">Ø Gewinnratenverlust</string>
+    <string name="report_avg_points">Ø Punktverlust</string>
+    <string name="report_good">Starke Züge</string>
+    <string name="report_phases">Fehler / Züge je Phase</string>
+    <string name="report_limits">Schätzungen aus Stellungen mit jeweils ≥32 Besuchen. Phasen nach Brettgröße geschätzt. Erste Wahl zählt nicht als Fehler.</string>
+    <string name="report_mistakes">Fehler</string>
+    <string name="report_lead">Punkte · + Schwarz / − Weiß</string>
+    <string name="report_white">Gewinnrate Weiß</string>
+    <string name="report_jump">Zum Springen tippen</string>
+    <string-array name="report_severity"><item>Normal</item><item>Beachten</item><item>Möglicher Fehler</item><item>Schwerer Fehler</item><item>Grober Fehler</item></string-array>
+</resources>

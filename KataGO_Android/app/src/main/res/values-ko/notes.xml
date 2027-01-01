@@ -1,0 +1,33 @@
+<resources>
+    <string name="note_edit">편집</string>
+    <string name="note_preview">미리보기</string>
+    <string name="note_empty_preview">미리 볼 내용이 없습니다. 편집으로 전환해 메모를 작성하세요.</string>
+    <string name="note_placeholder">Markdown으로 메모를 작성하세요…</string>
+    <string name="note_markdown_hint">Markdown 지원: 제목, 굵게, 기울임, 목록, 인용, 코드, 링크</string>
+    <string name="note_saved_count">저장된 메모 (%1$d)</string>
+    <string name="note_ai_title">AI 수순 메모</string>
+    <string name="note_ai_subtitle">분석된 국면을 바탕으로 Markdown 메모 제안을 생성합니다. 미리 본 뒤 전체 또는 선택한 메모만 추가하세요. 기존 메모는 바뀌지 않습니다.</string>
+    <string name="note_ai_need_full">수순별 메모를 만들려면 먼저 전체 기국 KataGo 분석을 완료하세요.</string>
+    <string name="note_ai_scope_key">핵심 수 (%1$d)</string>
+    <string name="note_ai_scope_all">모든 수 (%1$d)</string>
+    <string name="note_ai_no_key">핵심 수가 없습니다. 모든 수를 선택하면 각 수의 메모를 만들 수 있습니다.</string>
+    <string name="note_ai_generating">생성 중…</string>
+    <string name="note_ai_generate">수순 메모 한 번에 생성</string>
+    <string name="note_ai_progress">배치 %1$d / %2$d</string>
+    <string name="note_ai_consent">선택한 범위의 착수·후보·승률 평가 데이터를 설정된 AI 제공업체로 보내 메모 제안을 만듭니다. 요금이 발생할 수 있습니다. 메모는 미리 보고 확인한 뒤에만 이 기기에 기록됩니다.</string>
+    <string name="note_ai_preview_title">AI 메모 제안 확인</string>
+    <string name="note_ai_preview_hint">전체 또는 개별 메모를 선택한 뒤 확인하세요. 기존 메모가 있는 수에는 원문을 유지하고 구분선 아래에 추가합니다.</string>
+    <string name="note_ai_partial">%2$d수를 요청했고 %1$d개의 유효한 제안을 받았습니다. 받은 제안만 추가할 수 있습니다.</string>
+    <string name="note_ai_select_all">전체 선택</string>
+    <string name="note_ai_clear_selection">선택 해제</string>
+    <string name="note_ai_will_append">기존 메모 있음 · 추가 예정</string>
+    <string name="note_ai_add_selected">선택 항목 추가 (%1$d)</string>
+    <string name="note_ai_added">AI 메모 %1$d개를 추가했습니다. 기존 메모는 그대로 유지됩니다.</string>
+    <string name="note_ai_nothing_added">추가된 메모가 없습니다. 이미 추가했거나 메모 길이 한도를 넘을 수 있습니다.</string>
+    <string name="note_ai_section">AI 코치 메모</string>
+    <string name="note_ai_invalid_response">AI 응답을 수순 메모로 읽을 수 없습니다. 다시 시도하세요.</string>
+    <string name="note_ai_add_all">전체 추가 (%1$d)</string>
+    <string name="note_ai_regenerate">다시 생성</string>
+    <string name="note_ai_view">제안 보기 (%1$d)</string>
+    <string name="note_delete_confirm">선택한 메모 %1$d개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.</string>
+</resources>

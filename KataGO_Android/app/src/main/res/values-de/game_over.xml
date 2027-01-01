@@ -1,0 +1,12 @@
+<resources>
+    <string name="game_over_badge_win">Sieg</string>
+    <string name="game_over_badge_loss">Niederlage</string>
+    <string name="game_over_badge_draw">Remis</string>
+    <string name="game_over_stat_result">Ergebnis</string>
+    <string name="game_over_stat_moves">Züge</string>
+    <string name="game_over_stat_time">Zeit</string>
+    <string name="game_over_stat_side">Deine Farbe</string>
+    <string name="game_over_stat_board">Brett</string>
+    <string name="game_over_resigned">Gegner gab auf</string>
+    <string name="game_over_final_board">Endstellung</string>
+</resources>

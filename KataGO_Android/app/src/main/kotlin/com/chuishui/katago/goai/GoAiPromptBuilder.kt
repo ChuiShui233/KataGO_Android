@@ -1,5 +1,7 @@
 package com.chuishui.katago.goai
 
+import com.chuishui.katago.ai.config.AiCustomPrompt
+
 /**
  * Builds the prompts used by [GoAiCoach]. Prompts live here, fully separated
  * from providers — a provider only sends bytes, it never decides what to ask.
@@ -36,7 +38,7 @@ object GoAiPromptBuilder {
             "Q16$TIP_END" +
             "）。系统会自动在棋盘上高亮这些点，并在你的回答下方展示该区域。每个推荐的落子点都必须用标记单独包裹，不要遗漏。"
 
-    fun systemFor(mode: Mode): String = when (mode) {
+    fun systemFor(mode: Mode, customPrompt: String = ""): String = AiCustomPrompt.append(when (mode) {
         Mode.USER_QUESTION -> SYSTEM_BASE +
             "\n\n玩家（人类）执黑或执白由棋盘数据中的「玩家执」指明。回答时以玩家视角给出建议。" +
             "\n\n如果回答需要完整的棋盘落子情况，请在回答中输出一行：$GET_BOARD_MARKER" +
@@ -54,7 +56,7 @@ object GoAiPromptBuilder {
             "\n\n如需核对当前形势、胜率或 KataGo 候选点，可调用工具 get_katago_analysis、get_katago_candidates、" +
             "get_katago_pv、get_board_state、get_game_info、get_move_history；未调用时不要把分析数据当成既定事实。"
         else -> SYSTEM_BASE
-    }
+    }, customPrompt)
 
     /**
      * System prompt for global analysis (guide mode). The model is free to

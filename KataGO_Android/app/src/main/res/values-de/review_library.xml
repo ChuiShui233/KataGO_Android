@@ -1,0 +1,15 @@
+<resources>
+    <string name="review_import">SGF importieren</string>
+    <string name="review_import_error">Partie nicht lesbar. Wähle eine SGF-Datei mit maximal 2 MB und einer Hauptvariante auf einem 9×9-, 13×13- oder 19×19-Brett.</string>
+    <string name="review_single">Diesen Zug analysieren</string>
+    <string name="review_all">Ganze Partie analysieren</string>
+    <string name="review_lead">Punktedifferenz aus Sicht von Schwarz: %1$+.1f</string>
+    <string name="review_best">Empfehlung: %1$s</string>
+    <string name="review_meta">Brettgröße: %1$d · Komi: %2$s · %3$s</string>
+    <string name="review_progress">Analysierte Stellungen: %1$d / %2$d</string>
+    <string name="review_complete">Abgeschlossen</string>
+    <string name="review_budget">Suchläufe: %1$d</string>
+    <string name="review_missing">Zu wenige Züge oder Analysedaten</string>
+    <string name="review_bad_save">Ungültige Speicherdaten</string>
+    <string name="review_loading">Analysedaten werden geladen…</string>
+</resources>

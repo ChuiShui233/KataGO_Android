@@ -64,7 +64,7 @@ if /i "%COMMAND%"=="help" goto :command_known
 if /i "%COMMAND%"=="--help" goto :command_known
 if /i "%COMMAND%"=="-h" goto :command_known
 if "%COMMAND%"=="/?" goto :command_known
-rem Anything else is treated as raw Gradle arguments, like KataGO_Android\build.sh.
+rem Anything else is treated as raw Gradle arguments, e.g. assembleDebug or -Pfoo=bar.
 set "MODE=raw"
 goto :gradle_env
 

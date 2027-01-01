@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun PlaySetupPage(model: File, onDismiss: () -> Unit, onConfirm: (Int, String) -> Unit, onLoad: () -> Unit) {
-    BackHandler(onBack = onDismiss)
+    BackHandler(enabled = LocalMainPageActive.current, onBack = onDismiss)
     var size by rememberSaveable(model.path) { mutableIntStateOf(19) }
     var black by rememberSaveable(model.path) { mutableStateOf(true) }
     var human by remember(model) { mutableStateOf<Boolean?>(null) }

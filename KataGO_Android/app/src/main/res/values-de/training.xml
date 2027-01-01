@@ -1,0 +1,34 @@
+<resources>
+    <string name="train_title">Fehlertraining</string>
+    <string name="train_overview">%1$d Partien · %2$d Aufgaben</string>
+    <string name="train_no_attempts">Noch keine geprüften Antworten</string>
+    <string name="train_accuracy">Richtig: %1$d / %2$d · %3$.1f%%</string>
+    <string name="train_scope">Nur analysierte eigene Züge. Die Quote zählt auch Wiederholungen aktueller Aufgaben unter den letzten 1.000 geprüften Antworten.</string>
+    <string name="train_all">Alle</string>
+    <string name="train_favorites">Favoriten</string>
+    <string name="train_retry">Fehler</string>
+    <string name="train_history">Verlauf</string>
+    <string name="train_profile">Statistik</string>
+    <string name="train_need_games">Wähle deine Farbe und analysiere aufeinanderfolgende Stellungen.</string>
+    <string name="train_again">Wiederholen</string>
+    <string name="train_empty">Keine passenden Einträge</string>
+    <string name="train_start">Üben</string>
+    <string name="train_phases">Nach Spielphase</string>
+    <string name="train_weak">Häufige Fehlermuster · keine Ursachenanalyse</string>
+    <string name="train_trend">Älteste Partie zuerst · keine Rangbewertung</string>
+    <string name="train_need_more">Analysiere mindestens zwei Partien für den Vergleich.</string>
+    <string name="train_summary">Fehler: %1$d / %2$d Züge · Ø Verlust %3$.1f Prozentpunkte</string>
+    <string name="train_question">%1$s · Zug %2$d · %3$s</string>
+    <string name="train_loss">Gewinnchance −%1$.1f Prozentpunkte</string>
+    <string name="train_points">Verlust %1$.1f Punkte</string>
+    <string name="train_ok">Richtig</string>
+    <string name="train_miss">Noch einmal üben</string>
+    <string name="train_illegal">Ungültiger Zug. Wähle einen anderen Punkt.</string>
+    <string name="train_unavailable">KataGo konnte den Zug nicht prüfen oder die Suche war zu kurz. Nicht gewertet.</string>
+    <string name="train_hint">Tippe zum Setzen, dann bei Bedarf auf einen anderen Punkt.</string>
+    <string name="train_rule">Richtig bei erster Wahl oder höchstens 2 Prozentpunkten und 1 Punkt Verlust (falls verfügbar). Schätzungen können schwanken.</string>
+    <string name="train_verify">%1$s prüfen</string>
+    <string name="train_original">Partie %1$s</string>
+    <string name="train_answer">Antwort %1$s</string>
+    <string name="train_open">Zur Partie</string>
+</resources>

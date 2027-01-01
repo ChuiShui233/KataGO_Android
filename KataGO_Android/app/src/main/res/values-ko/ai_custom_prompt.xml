@@ -1,0 +1,14 @@
+<resources>
+    <string name="ai_custom_prompt_title">사용자 지정 프롬프트</string>
+    <string name="ai_custom_prompt_hint">실시간 해설, 전체 분석, 복기 코치, 질문 답변에 말투·용어·중점 같은 요청을 추가합니다. 사실 근거와 출력 규칙은 대체되지 않습니다.</string>
+    <string name="ai_custom_prompt_enable">사용자 지정 프롬프트 사용</string>
+    <string name="ai_custom_prompt_placeholder">예: 짧고 쉬운 한국어로 설명하고, 먼저 이 수의 의도를 말한 뒤 실천할 수 있는 학습 조언을 하나 제시하세요.</string>
+    <string name="ai_custom_prompt_save">프롬프트 저장</string>
+    <string name="ai_custom_prompt_saved">저장했습니다. 새 AI 요청에 이 지시가 사용됩니다.</string>
+    <string name="ai_custom_prompt_reset">기본값 복원</string>
+    <string name="ai_custom_prompt_empty">프롬프트가 비어 있어 추가 지시가 붙지 않습니다.</string>
+    <string name="ai_custom_prompt_active">사용 중입니다. 요청만 추가되며 사실과 출력 규칙은 그대로 적용됩니다.</string>
+    <string name="rc_custom_prompt_hint">해설 스타일을 바꾸려면 설정 → AI 도우미 → 사용자 지정 프롬프트에서 설정하세요.</string>
+    <string name="ai_custom_prompt_count">%1$d / %2$d</string>
+    <string name="ai_custom_prompt_privacy">사용하면 이 문구가 AI 요청과 함께 선택한 제공업체로 전송됩니다. 비밀번호, API 키 등 민감한 정보를 입력하지 마세요.</string>
+</resources>

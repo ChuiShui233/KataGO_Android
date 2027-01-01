@@ -1,0 +1,12 @@
+<resources>
+    <string name="game_over_badge_win">승</string>
+    <string name="game_over_badge_loss">패</string>
+    <string name="game_over_badge_draw">무</string>
+    <string name="game_over_stat_result">결과</string>
+    <string name="game_over_stat_moves">수</string>
+    <string name="game_over_stat_time">소요 시간</string>
+    <string name="game_over_stat_side">내 돌</string>
+    <string name="game_over_stat_board">바둑판</string>
+    <string name="game_over_resigned">상대 기권</string>
+    <string name="game_over_final_board">종국 국면</string>
+</resources>

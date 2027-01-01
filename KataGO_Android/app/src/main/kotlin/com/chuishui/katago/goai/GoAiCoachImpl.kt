@@ -256,7 +256,7 @@ class GoAiCoachImpl(
                 allowFallback = settings.allowFallback,
             )
             val request = AiRequest(
-                systemPrompt = GoAiPromptBuilder.systemFor(mode),
+                systemPrompt = GoAiPromptBuilder.systemFor(mode, settings.effectiveCustomPrompt()),
                 userPrompt = prompt,
                 maxTokens = maxTokens ?: 4096,
                 temperature = temperature ?: 0.2,
@@ -459,7 +459,10 @@ internal fun isJsonValidationError(e: AiException): Boolean {
     val m = e.message.orEmpty()
     return m.contains("validate JSON", ignoreCase = true) ||
         m.contains("failed_generation", ignoreCase = true) ||
-        m.contains("invalid json", ignoreCase = true)
+        m.contains("invalid json", ignoreCase = true) ||
+        // Cloudflare Workers AI: "JSON Mode couldn't be met" / JSON mode unsupported.
+        m.contains("json mode", ignoreCase = true) ||
+        m.contains("couldn't be met", ignoreCase = true)
 }
 
 /** True when the model returned no usable text (e.g. a reasoning model exhausted its budget). */

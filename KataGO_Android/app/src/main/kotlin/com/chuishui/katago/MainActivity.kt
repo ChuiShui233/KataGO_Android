@@ -12,6 +12,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import com.chuishui.katago.config.CustomParamsStore
+import com.chuishui.katago.config.deduplicateConfig
 import com.chuishui.katago.engine.AutotuneWatchdog
 import java.util.concurrent.TimeUnit
 import kotlin.collections.ArrayDeque
@@ -40,6 +42,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.draw.blur
@@ -62,7 +66,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
 import io.github.composefluent.component.CheckBox
 import androidx.compose.foundation.pager.HorizontalPager
@@ -140,6 +143,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.chuishui.katago.engine.NetworkModel
 import com.chuishui.katago.config.ConfigExport
+import com.chuishui.katago.config.GpuFp16Setting
 import com.chuishui.katago.engine.NetworkStore
 import com.chuishui.katago.go.BoardState
 import com.chuishui.katago.game.AiMoveOutcome
@@ -167,17 +171,12 @@ import io.github.composefluent.component.Button
 import io.github.composefluent.component.ContentDialog
 import io.github.composefluent.component.ContentDialogButton
 import io.github.composefluent.component.DialogSize
-import io.github.composefluent.component.NavigationDisplayMode
-import io.github.composefluent.component.NavigationView
 import io.github.composefluent.component.ProgressBar
 import io.github.composefluent.component.SubtleButton
 import io.github.composefluent.component.Switcher
 import io.github.composefluent.component.Text
-import io.github.composefluent.component.menuItem
 import io.github.composefluent.icons.Icons
-import io.github.composefluent.icons.filled.Home
 import io.github.composefluent.icons.filled.Person
-import io.github.composefluent.icons.filled.Settings
 import io.github.composefluent.component.Icon
 import io.github.composefluent.surface.Card
 import io.github.composefluent.surface.CardColor
@@ -185,6 +184,8 @@ import io.github.composefluent.surface.CardDefaults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
@@ -221,6 +222,15 @@ class MainActivity : ComponentActivity() {
     }
 
     val engine = GtpEngine()
+    private lateinit var reviewQueue: ReviewQueue
+    private val archive by lazy { ReviewArchive(applicationContext) }
+    private var archiveRevision by mutableIntStateOf(0)
+    private var completedGame by mutableStateOf<ReviewRecord?>(null)
+    private var reviewRecord by mutableStateOf<ReviewRecord?>(null)
+    private var reviewStart by mutableStateOf<Int?>(null)
+    private var training by mutableStateOf(false)
+    private var returnToReviews by mutableStateOf(false)
+    private var releasingGame: Job? = null
     val board = BoardState(19)
 
     val engineBusy = MutableStateFlow(false)
@@ -243,6 +253,8 @@ class MainActivity : ComponentActivity() {
     var stoneSoundEnabled by mutableStateOf(true)
     /** Board placement/search animations. Off also removes the hand-off wait before telling the engine. */
     var animationsEnabled by mutableStateOf(true)
+    /** Hide every game-screen control except the board and the fullscreen toggle. */
+    var hideBoardButtonsDuringPlay by mutableStateOf(false)
     /** Automatic rolling checkpoints are on by default and kept apart from manual saves. */
     var autoSaveEnabled by mutableStateOf(true)
     /** Save a recovery checkpoint every this many accepted moves (1 = every move). */
@@ -310,6 +322,14 @@ class MainActivity : ComponentActivity() {
 
     /** When true, copy tuning from existing models instead of full autotune. */
     var autoCopyTuneFiles by mutableStateOf(true)
+    /** Experimental: pin openclUseFP16 = true in the config generated for the next game. */
+    var forceGpuFp16 by mutableStateOf(false)
+    /** Experimental: use Download/KataGO-AOS/params/analysis.cfg instead of the Analysis sliders. */
+    var customAnalysisParams by mutableStateOf(false)
+    /** Experimental: pass Download/KataGO-AOS/params/tuning.txt to OpenCL via openclTunerFile. */
+    var customTuningParams by mutableStateOf(false)
+    /** Whether the custom tuning file currently exists on external storage. */
+    var customTuningFileExists by mutableStateOf(false)
 
     /** Personalization: background, overlay, card alpha. */
     var personalization by mutableStateOf(com.chuishui.katago.config.PersonalizationSettings())
@@ -433,16 +453,28 @@ class MainActivity : ComponentActivity() {
     var gameActive by mutableStateOf(false)
         private set
 
-    /** True while the game-over dialog (win/loss/draw) is on screen. */
-    var showGameOverDialog by mutableStateOf(false)
+    /** True while the full-screen game-over result page (win/loss/draw) is on screen. */
+    var showGameOverScreen by mutableStateOf(false)
         private set
 
-    /** Game-over dialog title ("You won" / "You lost" / "Draw"). */
+    /** True while the one-time "support the author" reward dialog is on screen. */
+    var showRewardDialog by mutableStateOf(false)
+        private set
+
+    /** Game-over headline ("You won" / "You lost" / "Draw"). */
     var gameOverTitle by mutableStateOf("")
         private set
 
-    /** Game-over dialog body (final score / resignation reason). */
+    /** Game-over explanation (lead by N points / resignation reason). */
     var gameOverMessage by mutableStateOf("")
+        private set
+
+    /** Game-over result value shown in the summary tiles ("B+7.5" or "Opponent resigned"). */
+    var gameOverResult by mutableStateOf<String?>(null)
+        private set
+
+    /** Game-over outcome from the human's perspective: true = win, false = loss, null = draw. */
+    var gameOverWon by mutableStateOf<Boolean?>(null)
         private set
 
     /** The last game's parameters, so "play again" can restart it as-is. */
@@ -622,6 +654,7 @@ class MainActivity : ComponentActivity() {
         ponderingEnabled = prefs.getBoolean("pondering", true)
         stoneSoundEnabled = prefs.getBoolean("stone_sound", true)
         animationsEnabled = prefs.getBoolean("board_animations", true)
+        hideBoardButtonsDuringPlay = prefs.getBoolean(PREF_HIDE_BOARD_BUTTONS, false)
         autoSaveEnabled = prefs.getBoolean("auto_save", true)
         autoSaveInterval = AutoSavePolicy.normalizeInterval(
             prefs.getInt(AutoSavePolicy.PREF_AUTO_SAVE_INTERVAL, AutoSavePolicy.DEFAULT_INTERVAL_MOVES)
@@ -637,6 +670,10 @@ class MainActivity : ComponentActivity() {
         showMoveNumbers = prefs.getBoolean("show_move_numbers", true)
         nnMaxBatchSize = prefs.getInt("nn_max_batch", 0).coerceIn(0, 32)
         autoCopyTuneFiles = prefs.getBoolean("auto_copy_tune", true)
+        forceGpuFp16 = GpuFp16Setting.load(prefs)
+        customAnalysisParams = prefs.getBoolean(CustomParamsStore.PREF_CUSTOM_ANALYSIS, false)
+        customTuningParams = prefs.getBoolean(CustomParamsStore.PREF_CUSTOM_TUNING, false)
+        customTuningFileExists = CustomParamsStore.tuningFile.isFile
         personalization = com.chuishui.katago.config.PersonalizationSettings.load(this)
         themePreference = prefs.getInt("theme", 0)
         languagePreference = prefs.getString("language", "system") ?: "system"
@@ -742,6 +779,9 @@ class MainActivity : ComponentActivity() {
         }
         aiContainer = AiContainer(this)
         saveStore = GameSaveStore()
+        reviewQueue = ReviewQueue(applicationContext, lifecycleScope, ::runReview) { record, points ->
+            autoReviewSummary(applicationContext, aiContainer, record, points)
+        }
         aiContainer.refreshProviders()
         refreshAiSettingsUi()
         refreshModels()
@@ -770,6 +810,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent { Root() }
+        reviewQueue.restore()
     }
 
     /** When the user returns from the "All files access" settings screen
@@ -780,6 +821,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (ModelStore.hasStorageAccess(this)) refreshModels()
+        customTuningFileExists = CustomParamsStore.tuningFile.isFile
         // Returned from the battery-optimization settings page without granting
         // the exemption: re-prompt so the background download stays reliable.
         if (batteryPromptJustRequested) {
@@ -831,6 +873,9 @@ class MainActivity : ComponentActivity() {
         analysisPVLen = 0
         nnMaxBatchSize = 0
         autoCopyTuneFiles = true
+        forceGpuFp16 = false
+        customAnalysisParams = false
+        customTuningParams = false
         autotuneWatchdog.resetCrashLockout()
         prefs.edit()
             .remove("engine")
@@ -845,7 +890,11 @@ class MainActivity : ComponentActivity() {
             .remove("analysis_pv_len")
             .remove("nn_max_batch")
             .remove("auto_copy_tune")
+            .remove(GpuFp16Setting.PREF_KEY)
+            .remove(CustomParamsStore.PREF_CUSTOM_ANALYSIS)
+            .remove(CustomParamsStore.PREF_CUSTOM_TUNING)
             .apply()
+        customTuningFileExists = CustomParamsStore.tuningFile.isFile
         settingsRefreshTick++
         Toast.makeText(this, getString(R.string.restore_defaults_done), Toast.LENGTH_SHORT).show()
     }
@@ -1034,6 +1083,76 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Creates the default custom analysis file the first time the toggle is enabled. */
+    fun onCustomAnalysisParamsChange(enabled: Boolean) {
+        customAnalysisParams = enabled
+        if (!enabled) return
+        val visits = maxVisits
+        val maxTime = maxTimeSec
+        val threads = numThreads
+        val pvLen = analysisPVLen
+        val batch = nnMaxBatchSize
+        val visitCap = visitCapContempt
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val asset = runCatching {
+                        assets.open("gtp.cfg").bufferedReader().use { it.readText() }
+                    }.getOrNull()
+                    val content = CustomParamsStore.defaultAnalysisConfig(
+                        assetConfig = asset ?: defaultConfig(),
+                        maxVisits = visits,
+                        maxTimeSec = maxTime,
+                        numThreads = threads,
+                        analysisPVLen = pvLen,
+                        nnMaxBatchSize = batch,
+                        visitCap = visitCap,
+                    )
+                    CustomParamsStore.ensureAnalysisFile(content)
+                }
+            }
+            result.onFailure { e ->
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.custom_analysis_params_create_failed, e.message ?: ""),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /** Copies the current OpenCL tuning file to external storage when the toggle is enabled. */
+    fun onCustomTuningParamsChange(enabled: Boolean) {
+        customTuningParams = enabled
+        if (!enabled) return
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching { CustomParamsStore.copyTuningFromCache(cacheDir) }.getOrNull()
+            }
+            customTuningFileExists = file?.isFile == true
+        }
+    }
+
+    /** Imports a user-selected OpenCL tuning file into Download/KataGO-AOS/params/tuning.txt. */
+    fun importCustomTuning(uri: Uri) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { CustomParamsStore.importTuning(this@MainActivity, uri) }
+            }
+            result.onSuccess {
+                customTuningFileExists = true
+                Toast.makeText(this@MainActivity, getString(R.string.custom_tuning_import_done), Toast.LENGTH_SHORT).show()
+            }.onFailure { e ->
+                customTuningFileExists = CustomParamsStore.tuningFile.isFile
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.custom_tuning_import_failed, e.message ?: ""),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
     fun chooseModel(uri: Uri) {
         lifecycleScope.launch {
             val file = withContext(Dispatchers.IO) { ModelStore.importModel(this@MainActivity, uri) }
@@ -1168,13 +1287,13 @@ class MainActivity : ComponentActivity() {
      * button. Stops the engine and returns to the home screen.
      */
     private fun cancelEngineLoading() {
-        engineLoading = false
-        loadingJob?.cancel()
+        val loading = loadingJob ?: return
         loadingJob = null
+        loading.cancel()
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                engine.stop()
-            }
+            loading.join()
+            withContext(Dispatchers.IO) { engine.stop() }
+            engineLoading = false
         }
     }
 
@@ -1196,6 +1315,9 @@ class MainActivity : ComponentActivity() {
         loadingJob?.cancel()
         resetAutoSaveAnchor(replay?.size ?: 0)
         undoConfirmSuppressed = false
+        completedGame = null
+        gameOverResult = null
+        gameOverWon = null
         lastGameSetup = GameSetup(modelFile, size, humanColor)
         clearSearchDisplay()
         lastMistakeInfoLine = ""
@@ -1225,7 +1347,8 @@ class MainActivity : ComponentActivity() {
         engineColor = if (humanColor == "black") 'W' else 'B'
         engineLoading = true
         engineLoadingMessage = getString(R.string.loading_engine)
-        statusText = getString(R.string.loading_engine)
+        // 引擎启动提示只由加载界面（LoadingScreen）显示，主界面/对局状态栏不重复显示。
+        statusText = ""
         loadingJob = lifecycleScope.launch {
             val tuneDir = File(cacheDir, "opencltuning")
             val activeMarker = File(tuneDir, "tuning_active.marker")
@@ -1244,6 +1367,10 @@ class MainActivity : ComponentActivity() {
         }
         loadingJob = lifecycleScope.launch {
             gameActive = false
+            reviewQueue.yieldToGame()
+            releasingGame?.join()
+            // Also wait for any cancelled training verification or previous Activity teardown.
+            reviewEngineGate.withLock { }
             val needsProfile = try {
                 withContext(Dispatchers.IO) { HumanModelInfo.requiresProfile(modelFile) }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1278,121 +1405,7 @@ class MainActivity : ComponentActivity() {
         needsProfile: Boolean,
     ): Boolean {
         return try {
-            val config = File(cacheDir, "gtp.cfg")
-            withContext(Dispatchers.IO) {
-                engine.stop()
-                val asset = runCatching {
-                    assets.open("gtp.cfg").bufferedReader().use { it.readText() }
-                }.getOrNull()
-                val overrides = buildString {
-                    appendLine("maxVisits = ${maxVisits}")
-                    appendLine("maxTime = ${maxTimeSec}")
-                    appendLine("numSearchThreads = ${numThreads}")
-                    appendLine("allowResignation = $allowResignation")
-                    // Default KataGo resigns only below a 5% winrate for 3
-                    // consecutive turns; by then it already "gives up" by
-                    // passing. Trigger resignation earlier (winrate < 25%
-                    // for 2 turns) so a hopeless AI resigns instead.
-                    appendLine("resignThreshold = -0.50")
-                    appendLine("resignConsecTurns = 2")
-                    appendLine("ponderingEnabled = $ponderingEnabled")
-                    if (analysisPVLen > 0) appendLine("analysisPVLen = ${analysisPVLen}")
-                    if (nnMaxBatchSize > 0) appendLine("nnMaxBatchSize = ${nnMaxBatchSize}")
-                    appendLine("openclAutoCopyTuneFile = ${autoCopyTuneFiles}")
-                    appendLine("logToStderr = true")
-                    appendLine("logAllGTPCommunication = false")
-                    appendLine("logDir = ${cacheDir.absolutePath}")
-                    appendLine("homeDataDir = ${cacheDir.absolutePath}")
-                    appendLine("reportAnalysisWinratesAs = BLACK")
-                    // Experimental teaching mode: model the opponent of the searching side as
-                    // visit-capped. With no visitCapContemptPla, KataGo applies the cap to the
-                    // opponent automatically; upstream recommends the two companion settings.
-                    OpponentVisitCap.configOverrides(visitCapContempt).forEach { appendLine(it) }
-                }
-                val baseConfig = dedupConfig((asset ?: defaultConfig()) + "\n" + overrides)
-                val profile = getSharedPreferences("katago", MODE_PRIVATE).getString("human_sl_profile", null)
-                config.writeText(HumanModelInfo.configure(needsProfile, baseConfig, profile))
-            }
-            val gpuSo = File(applicationInfo.nativeLibraryDir, "libkatago_opencl.so")
-            val cpuSo = File(applicationInfo.nativeLibraryDir, "libkatago.so")
-            val prefs = getSharedPreferences("katago", Context.MODE_PRIVATE)
-            val candidates = LinkedHashSet<File>()
-            // GPU mode is only valid when a clvk libOpenCL.so has been
-            // installed; otherwise OpenCL cannot compile kernels at runtime
-            // and every GPU start would fail or crash. Never let the app
-            // select the GPU engine without it.
-            if (forceGpu || enginePreference < 2) {
-                if (!clvkInstalled) {
-                    enginePreference = 2
-                    forceGpu = false
-                    prefs.edit().putBoolean("force_gpu", false).apply()
-                    prefs.edit().putInt("engine", 2).apply()
-                }
-            }
-            when {
-                forceGpu -> if (gpuSo.exists() && clvkInstalled) candidates.add(gpuSo)
-                enginePreference == 1 -> if (gpuSo.exists() && !gpuDisabled && clvkInstalled) candidates.add(gpuSo)
-                enginePreference == 2 -> if (cpuSo.exists()) candidates.add(cpuSo)
-                else -> {
-                    // auto: GPU first, CPU fallback -- but never touch GPU
-                    // again once a previous GPU start crashed the process.
-                    if (gpuSo.exists() && !gpuDisabled && clvkInstalled) candidates.add(gpuSo)
-                    if (cpuSo.exists()) candidates.add(cpuSo)
-                }
-            }
-            if (candidates.isEmpty()) {
-                val msg = when {
-                    forceGpu -> "libkatago_opencl.so not found"
-                    gpuDisabled -> "GPU disabled after crash; libkatago.so not found"
-                    else -> "libkatago.so not found"
-                }
-                throw IllegalStateException(msg)
-            }
-
-            var lastErr: Exception? = null
-            var started = false
-            var gpuFailed: Exception? = null
-            val gpuAttempted = candidates.any { isGpuEngine(it.absolutePath) }
-            // Crash watchdog: if the in-process GPU engine takes the process
-            // down (even during System.loadLibrary, before native crash
-            // handlers are installed), the watchdog detects this on next
-            // launch and can retry with recovery markers (up to 3 times).
-            val prefs2 = getSharedPreferences("katago", Context.MODE_PRIVATE)
-            if (gpuAttempted) {
-                autotuneWatchdog.prepareForGpuStart()
-            }
-            var gpuOk = false
-            for (so in candidates) {
-                try {
-                    engine.stop()
-                    engine.start(so.absolutePath, config.absolutePath, modelFile.absolutePath, filesDir.absolutePath)
-                    checkReply("boardsize $size", engine.send("boardsize $size"))
-                    val komi = komiFor(size)
-                    checkReply("komi $komi", engine.send("komi $komi"))
-                    checkReply("clear_board", engine.send("clear_board"))
-                    engineMode = if (isGpuEngine(so.absolutePath)) "gpu" else "cpu"
-                    if (isGpuEngine(so.absolutePath)) gpuOk = true
-                    started = true
-                    break
-                } catch (e: Exception) {
-                    if (isGpuEngine(so.absolutePath)) gpuFailed = e
-                    lastErr = e
-                    engine.stop()
-                }
-            }
-            if (gpuAttempted && gpuOk) {
-                // GPU started its engine thread; leave gpu_attempt_pending true so
-                // the watchdog can detect a crash during autotuning.  The flag is
-                // cleared when the engine finishes normally (quit/exit).
-            } else if (gpuAttempted) {
-                // GPU failed with catchable exception; clear the pending flag
-                // and let the watchdog handle recovery on next launch if needed.
-                prefs2.edit().putBoolean("gpu_attempt_pending", false).commit()
-            }
-            if (!started) {
-                engine.stop()
-                throw lastErr ?: IllegalStateException("engine failed to start")
-            }
+            val gpuFailed = bootEngine(modelFile, size, needsProfile, review = false)
             engineLoading = false
             gameActive = true
             if (engineMode != "gpu" && gpuFailed != null) {
@@ -1431,12 +1444,231 @@ class MainActivity : ComponentActivity() {
             }
             if (gameActive && board.currentPlayer != engineColor && analysisId == -1) startHumanPositionAnalysis()
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            engine.stop()
+            withContext(Dispatchers.IO) { engine.stop() }
             val detail = engine.stderrLog().lines().takeLast(3).joinToString("\n")
             lastEngineError = getString(R.string.engine_error, (e.message ?: "") + "\n" + detail)
             false
         }
+    }
+
+    private suspend fun bootEngine(modelFile: File, size: Int, needsProfile: Boolean, review: Boolean, engine: GtpEngine = this.engine): Exception? {
+        val config = File(cacheDir, "gtp.cfg")
+        // Snapshot the settings before switching to the IO thread.
+        val customAnalysis = customAnalysisParams
+        val customTuning = customTuningParams
+        val visitsSetting = maxVisits
+        val maxTimeSetting = maxTimeSec
+        val threadsSetting = numThreads
+        val pvLenSetting = analysisPVLen
+        val batchSetting = nnMaxBatchSize
+        val visitCapSetting = visitCapContempt
+        val allowResignSetting = allowResignation
+        val ponderingSetting = ponderingEnabled
+        val autoCopySetting = autoCopyTuneFiles
+        val fp16Setting = forceGpuFp16
+        withContext(Dispatchers.IO) {
+            engine.stop()
+            val asset = runCatching {
+                assets.open("gtp.cfg").bufferedReader().use { it.readText() }
+            }.getOrNull()
+            // Experimental: when enabled, the external analysis.cfg replaces the bundled config
+            // and the Analysis sliders. Missing files are regenerated from the defaults.
+            val customText = if (customAnalysis) {
+                loadOrCreateCustomAnalysisConfig(asset, visitsSetting, maxTimeSetting, threadsSetting, pvLenSetting, batchSetting, visitCapSetting)
+            } else {
+                null
+            }
+            val useCustom = customText != null
+            val overrides = buildString {
+                // The Analysis sliders are ignored while the custom parameter file is in use.
+                if (!useCustom) {
+                    appendLine("maxVisits = $visitsSetting")
+                    appendLine("maxTime = ${if (review) 30 else maxTimeSetting}")
+                    appendLine("numSearchThreads = $threadsSetting")
+                    if (pvLenSetting > 0) appendLine("analysisPVLen = $pvLenSetting")
+                    if (batchSetting > 0) appendLine("nnMaxBatchSize = $batchSetting")
+                }
+                appendLine("allowResignation = $allowResignSetting")
+                // Default KataGo resigns only below a 5% winrate for 3
+                // consecutive turns; by then it already "gives up" by
+                // passing. Trigger resignation earlier (winrate < 25%
+                // for 2 turns) so a hopeless AI resigns instead.
+                appendLine("resignThreshold = -0.50")
+                appendLine("resignConsecTurns = 2")
+                appendLine("ponderingEnabled = ${!review && ponderingSetting}")
+                appendLine("openclAutoCopyTuneFile = $autoCopySetting")
+                // Experimental: force FP16 compute on the OpenCL GPU. When off no key is
+                // written, so KataGo's default "auto" and tuned FP16 choices are preserved.
+                GpuFp16Setting.configOverrides(fp16Setting).forEach { appendLine(it) }
+                // Experimental: GPU games load the user's tuning file instead of the
+                // auto-generated one in cacheDir/opencltuning.
+                if (customTuning) {
+                    val tuneFile = CustomParamsStore.tuningFile
+                    val available = if (tuneFile.isFile && tuneFile.length() > 0L) tuneFile
+                    else CustomParamsStore.copyTuningFromCache(cacheDir)
+                    if (available != null) appendLine("openclTunerFile = ${available.absolutePath}")
+                }
+                appendLine("logToStderr = true")
+                appendLine("logAllGTPCommunication = false")
+                appendLine("logDir = ${cacheDir.absolutePath}")
+                appendLine("homeDataDir = ${cacheDir.absolutePath}")
+                appendLine("reportAnalysisWinratesAs = BLACK")
+                // Experimental teaching mode: model the opponent of the searching side as
+                // visit-capped. With no visitCapContemptPla, KataGo applies the cap to the
+                // opponent automatically; upstream recommends the two companion settings.
+                if (review) appendLine("searchFactorWhenWinning = 1.0")
+                else if (!useCustom) OpponentVisitCap.configOverrides(visitCapSetting).forEach { appendLine(it) }
+            }
+            val baseConfig = deduplicateConfig((customText ?: (asset ?: defaultConfig())) + "\n" + overrides)
+            val profile = getSharedPreferences("katago", MODE_PRIVATE).getString("human_sl_profile", null)
+            config.writeText(HumanModelInfo.configure(needsProfile, baseConfig, profile))
+        }
+        val gpuSo = File(applicationInfo.nativeLibraryDir, "libkatago_opencl.so")
+        val cpuSo = File(applicationInfo.nativeLibraryDir, "libkatago.so")
+        val prefs = getSharedPreferences("katago", Context.MODE_PRIVATE)
+        val candidates = LinkedHashSet<File>()
+        // GPU mode is only valid when a clvk libOpenCL.so has been
+        // installed; otherwise OpenCL cannot compile kernels at runtime
+        // and every GPU start would fail or crash. Never let the app
+        // select the GPU engine without it.
+        if (forceGpu || enginePreference < 2) {
+            if (!clvkInstalled) {
+                enginePreference = 2
+                forceGpu = false
+                prefs.edit().putBoolean("force_gpu", false).apply()
+                prefs.edit().putInt("engine", 2).apply()
+            }
+        }
+        when {
+            forceGpu -> if (gpuSo.exists() && clvkInstalled) candidates.add(gpuSo)
+            enginePreference == 1 -> if (gpuSo.exists() && !gpuDisabled && clvkInstalled) candidates.add(gpuSo)
+            enginePreference == 2 -> if (cpuSo.exists()) candidates.add(cpuSo)
+            else -> {
+                // auto: GPU first, CPU fallback -- but never touch GPU
+                // again once a previous GPU start crashed the process.
+                if (gpuSo.exists() && !gpuDisabled && clvkInstalled) candidates.add(gpuSo)
+                if (cpuSo.exists()) candidates.add(cpuSo)
+            }
+        }
+        if (candidates.isEmpty()) {
+            val msg = when {
+                forceGpu -> "libkatago_opencl.so not found"
+                gpuDisabled -> "GPU disabled after crash; libkatago.so not found"
+                else -> "libkatago.so not found"
+            }
+            throw IllegalStateException(msg)
+        }
+
+        var lastErr: Exception? = null
+        var started = false
+        var gpuFailed: Exception? = null
+        val gpuAttempted = candidates.any { isGpuEngine(it.absolutePath) }
+        // Crash watchdog: if the in-process GPU engine takes the process
+        // down (even during System.loadLibrary, before native crash
+        // handlers are installed), the watchdog detects this on next
+        // launch and can retry with recovery markers (up to 3 times).
+        val prefs2 = getSharedPreferences("katago", Context.MODE_PRIVATE)
+        if (gpuAttempted) {
+            autotuneWatchdog.prepareForGpuStart()
+        }
+        var gpuOk = false
+        for (so in candidates) {
+            try {
+                engine.stop()
+                engine.start(so.absolutePath, config.absolutePath, modelFile.absolutePath, filesDir.absolutePath)
+                checkReply("boardsize $size", engine.send("boardsize $size"))
+                val komi = komiFor(size)
+                checkReply("komi $komi", engine.send("komi $komi"))
+                checkReply("clear_board", engine.send("clear_board"))
+                engineMode = if (isGpuEngine(so.absolutePath)) "gpu" else "cpu"
+                if (isGpuEngine(so.absolutePath)) gpuOk = true
+                started = true
+                break
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (isGpuEngine(so.absolutePath)) gpuFailed = e
+                lastErr = e
+                engine.stop()
+            }
+        }
+        if (gpuAttempted && gpuOk) {
+            // GPU started its engine thread; leave gpu_attempt_pending true so
+            // the watchdog can detect a crash during autotuning.  The flag is
+            // cleared when the engine finishes normally (quit/exit).
+        } else if (gpuAttempted) {
+            // GPU failed with catchable exception; clear the pending flag
+            // and let the watchdog handle recovery on next launch if needed.
+            prefs2.edit().putBoolean("gpu_attempt_pending", false).commit()
+        }
+        if (!started) {
+            engine.stop()
+            throw lastErr ?: IllegalStateException("engine failed to start")
+        }
+        return gpuFailed
+    }
+
+    private suspend fun runReview(model: File, record: ReviewRecord, visits: Int, steps: List<Int>,
+                                  point: (Int, ReviewPoint) -> Unit) = withContext(Dispatchers.IO) {
+        reviewEngineGate.withLock {
+            check(!gameActive && !engineLoading)
+            // Do not route review analysis, diagnostics or interrupts through the live game client.
+            val client = GtpEngine()
+            try {
+                if (engine.isRunning) engine.stop()
+                bootEngine(model, record.boardSize, HumanModelInfo.requiresProfile(model), review = true, engine = client)
+                analyzeReview(client, record, visits, steps, point)
+            } finally {
+                client.stop()
+                getSharedPreferences("katago", MODE_PRIVATE).edit().putBoolean("gpu_attempt_pending", false).apply()
+            }
+        }
+    }
+
+    private suspend fun verifyTraining(record: ReviewRecord, step: Int, move: String): ReviewPoint? {
+        val trial = trainingContinuation(record, step, move) ?: return null
+        val config = reviewQueue.latestConfig(record) ?: return null
+        if (!config.first.isFile) return null
+        var result: ReviewPoint? = null
+        try {
+            reviewQueue.yieldToGame()
+            runReview(config.first, trial, config.second, listOf(step + 1)) { _, point -> result = point }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        } finally {
+            if (!gameActive && !engineLoading) reviewQueue.resumeAfterGame()
+        }
+        return result
+    }
+
+    private fun archiveFinishedGame(result: String?) {
+        val record = ReviewRecord(
+            title = java.text.DateFormat.getDateTimeInstance().format(java.util.Date()),
+            boardSize = board.size, moves = board.moves.toList(), blackWinrates = blackRates.toList(),
+            komi = komiFor(board.size).toDouble(), rules = "chinese", result = result, player = humanColor(),
+            instanceId = java.util.UUID.randomUUID().toString(),
+        )
+        completedGame = record
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { archive.save(record) }
+                archiveRevision++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, getString(R.string.save_failed, e.message.orEmpty()), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun openReview(record: ReviewRecord, step: Int? = null) {
+        reviewStart = step
+        reviewRecord = record.copy(komi = record.komi ?: komiFor(record.boardSize).toDouble(),
+            rules = record.rules ?: "chinese")
     }
 
     private fun checkReply(cmd: String, reply: String) {
@@ -1458,27 +1690,37 @@ class MainActivity : ComponentActivity() {
         appendLine("reportAnalysisWinratesAs = BLACK")
     }
 
-    private fun dedupConfig(text: String): String {
-        val lines = text.lines()
-        val seen = HashSet<String>()
-        val kept = ArrayList<String>()
-        for (i in lines.indices.reversed()) {
-            val line = lines[i]
-            val trimmed = line.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("//")) {
-                kept.add(line)
-                continue
-            }
-            val eq = trimmed.indexOf('=')
-            if (eq < 0) {
-                kept.add(line)
-                continue
-            }
-            val key = trimmed.substring(0, eq).trim()
-            if (seen.add(key)) kept.add(line)
+    /**
+     * Reads Download/KataGO-AOS/params/analysis.cfg, generating the default file with the
+     * current Analysis settings when it is missing or empty. Returns null on I/O failure so
+     * the engine falls back to the regular settings-generated config.
+     */
+    private fun loadOrCreateCustomAnalysisConfig(
+        asset: String?,
+        visits: Int,
+        maxTime: Float,
+        threads: Int,
+        pvLen: Int,
+        batch: Int,
+        visitCap: Int,
+    ): String? = runCatching {
+        val file = CustomParamsStore.analysisFile
+        if (!file.isFile || file.length() == 0L) {
+            val content = CustomParamsStore.defaultAnalysisConfig(
+                assetConfig = asset ?: defaultConfig(),
+                maxVisits = visits,
+                maxTimeSec = maxTime,
+                numThreads = threads,
+                analysisPVLen = pvLen,
+                nnMaxBatchSize = batch,
+                visitCap = visitCap,
+            )
+            CustomParamsStore.ensureAnalysisFile(content)
         }
-        return kept.asReversed().joinToString("\n")
-    }
+        file.readText().takeIf { it.isNotBlank() } ?: error("custom analysis config is empty")
+    }.onFailure {
+        Log.w("MainActivity", "Custom analysis config unavailable: ${it.message}")
+    }.getOrNull()
 
     private fun hasOpenCL(): Boolean {
         val paths = listOf(
@@ -1492,12 +1734,18 @@ class MainActivity : ComponentActivity() {
 
     private fun Context.saveDiagnosticLog(text: String) {
         val file = File(getExternalFilesDir(null) ?: cacheDir, "engine_diag.txt")
-        try {
-            file.writeText(text + "\n")
-            Toast.makeText(this, getString(R.string.log_saved, file.absolutePath), Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+        val appContext = applicationContext
+        Thread {
+            val message = try {
+                file.writeText(text + "\n")
+                getString(R.string.log_saved, file.absolutePath)
+            } catch (e: Exception) {
+                getString(R.string.save_failed, e.message.orEmpty())
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 
     private fun engineFailureHint(e: Exception): String {
@@ -1664,12 +1912,15 @@ class MainActivity : ComponentActivity() {
         statusText = getString(R.string.you_won)
         gameOverTitle = getString(R.string.you_won)
         gameOverMessage = getString(R.string.opponent_resigned)
-        showGameOverDialog = true
+        gameOverResult = getString(R.string.game_over_resigned)
+        gameOverWon = true
+        archiveFinishedGame(humanColor() + "+R")
+        showGameOverScreen = true
     }
 
     /** Restarts the game with the same model, size and colour as before. */
     fun rematch() {
-        showGameOverDialog = false
+        showGameOverScreen = false
         lastGameSetup?.let { startGame(it.modelFile, it.size, it.humanColor) }
     }
 
@@ -1879,7 +2130,7 @@ class MainActivity : ComponentActivity() {
         gameElapsedMs = 0
         syncCaptures()
         statusText = ""
-        engine.stop()
+        releasingGame = lifecycleScope.launch(Dispatchers.IO) { engine.stop() }
     }
 
     private suspend fun maybeFinishAfterMove() {
@@ -1894,10 +2145,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Shows the win/loss/draw dialog from KataGo's `final_score` reply
+    /** Shows the full-screen result page from KataGo's `final_score` reply
      *  ("B+7.5" / "W+3.5" black/white wins by points, or "0" for a draw),
      *  judged from the human's perspective. */
     private fun presentFinalResult(score: String) {
+        archiveFinishedGame(score.takeIf { it == "0" || it.startsWith("B+") || it.startsWith("W+") })
         val human = humanColor()
         val won: Boolean? = when {
             score.startsWith("B+") -> human == 'B'
@@ -1916,7 +2168,9 @@ class MainActivity : ComponentActivity() {
             false -> getString(R.string.ai_leads_by, margin)
             null -> getString(R.string.game_draw_detail)
         }
-        showGameOverDialog = true
+        gameOverResult = score
+        gameOverWon = won
+        showGameOverScreen = true
     }
 
     fun fromGtp(coord: String): Int? {
@@ -2297,6 +2551,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private val reviewEngineGate = Mutex()
         /** How long the background human-position analysis runs before being
          *  interrupted (a bare newline), so an idle player does not keep the
          *  GPU computing indefinitely. */
@@ -2305,6 +2560,9 @@ class MainActivity : ComponentActivity() {
         /** Safety cutoff for focus study; KataGo's maxTime setting normally ends the search first. */
         private const val FOCUS_STUDY_TIMEOUT_MS = 31_000L
         private const val FOCUS_PROBABILITY_PREF = "focus_study_probability"
+
+        /** One-time flag: the "support the author" reward dialog was already shown on the main screen. */
+        private const val PREF_REWARD_PROMPT_SHOWN = "reward_prompt_shown"
     }
 
     private fun parseBestCoord(line: String): String? {
@@ -2346,6 +2604,22 @@ class MainActivity : ComponentActivity() {
     @Composable
     fun Root() {
         val context = LocalContext.current
+        LaunchedEffect(gameActive, engineLoading, showGameOverScreen) {
+            if (!gameActive && !engineLoading && !showGameOverScreen) {
+                releasingGame?.join()
+                reviewQueue.resumeAfterGame()
+            }
+        }
+        // First time the main screen is reached (after onboarding), show the reward QR once.
+        LaunchedEffect(showOnboarding, gameActive, reviewRecord, training) {
+            if (!showOnboarding && !gameActive && reviewRecord == null && !training && !showRewardDialog) {
+                val prefs = getSharedPreferences("katago", MODE_PRIVATE)
+                if (!prefs.getBoolean(PREF_REWARD_PROMPT_SHOWN, false)) {
+                    showRewardDialog = true
+                    prefs.edit().putBoolean(PREF_REWARD_PROMPT_SHOWN, true).apply()
+                }
+            }
+        }
         val darkTheme = when (themePreference) {
             2 -> true
             1 -> false
@@ -2361,37 +2635,35 @@ class MainActivity : ComponentActivity() {
                 Mica(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize()) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalPersonalization provides personalization) {
-                if (personalization.hasBackground) {
-                    val uri = try { Uri.parse(personalization.backgroundUri) } catch (_: Exception) { null }
-                    if (uri != null) {
-                        val bitmap = remember(uri) {
-                            try {
-                                context.contentResolver.openInputStream(uri)?.use {
-                                    android.graphics.BitmapFactory.decodeStream(it)
-                                }?.asImageBitmap()
-                            } catch (_: Exception) { null }
+                val wallpaper = remember(personalization.backgroundUri) {
+                    if (!personalization.hasBackground) null else runCatching {
+                        context.contentResolver.openInputStream(Uri.parse(personalization.backgroundUri))?.use {
+                            android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap()
                         }
-                        if (bitmap != null) {
-                            Image(
-                                bitmap = bitmap,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(
-                                        if (personalization.blurRadius > 0f)
-                                            Modifier.blur(radius = personalization.blurRadius.dp)
-                                        else Modifier
-                                    ),
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            )
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = personalization.overlayAlpha)),
-                            )
-                        }
+                    }.getOrNull()
+                }
+                val background: @Composable () -> Unit = {
+                    wallpaper?.let { bitmap ->
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (personalization.blurRadius > 0f)
+                                        Modifier.blur(radius = personalization.blurRadius.dp)
+                                    else Modifier
+                                ),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = personalization.overlayAlpha)),
+                        )
                     }
                 }
+                if (showOnboarding || gameActive || reviewRecord != null || training || showGameOverScreen) background()
                 // Every time the Vulkan driver page is opened, if the
                 // background-download exemption is still missing, remind the
                 // user so the download does not get killed in the background.
@@ -2405,126 +2677,148 @@ class MainActivity : ComponentActivity() {
                     if (gameActive) {
                         GameScreen()
                     } else {
-                    val pagerState = rememberPagerState(pageCount = { 2 })
-                    val coroutineScope = rememberCoroutineScope()
-                    NavigationView(
-                        menuItems = {
-                            menuItem(
-                                selected = pagerState.currentPage == 0,
-                                onClick = { coroutineScope.launch { pagerState.animateScrollToPage(0) } },
-                                text = { Text(stringResource(R.string.tab_play)) },
-                                icon = { Icon(Icons.Filled.Home, null) },
-                            )
-                            menuItem(
-                                selected = pagerState.currentPage == 1,
-                                onClick = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
-                                text = { Text(stringResource(R.string.tab_settings)) },
-                                icon = { Icon(Icons.Filled.Settings, null) },
-                            )
-                        },
-                        // Edge-to-edge: reserve the keyboard area here so settings/profile inputs
-                        // stay above the IME instead of being covered or panned into a blank gap.
-                        modifier = Modifier.statusBarsPadding().imePadding(),
-                        displayMode = NavigationDisplayMode.Top,
-                    ) {
-                        HorizontalPager(state = pagerState) { page ->
-                            when (page) {
-                                0 -> HomeScreen(statusText)
-                                else -> SettingsScreen(
-                                    enginePreference = enginePreference,
-                                    onEnginePreferenceChange = { enginePreference = it },
-                                    forceGpu = forceGpu,
-                                    onForceGpuChange = { forceGpu = it },
-                                    gpuDisabled = gpuDisabled,
-                                    aiAssistantEnabled = aiAssistantEnabled,
-                                    onAiAssistantEnabledChange = {
-                                        aiAssistantEnabled = it
-                                        coachSession++
-                                        if (!it) aiContainer.coach.cancelPending()
-                                        aiTipVertices = emptyList()
-                                        aiAnalyzing = false
-                                        pendingAiQuestion = null
-                                        refreshAiSettingsUi()
-                                    },
-                                    showStartupLogs = showStartupLogs,
-                                    onShowStartupLogsChange = { showStartupLogs = it },
-                                    onResetGpuCrash = {
-                                        autotuneWatchdog.resetCrashLockout()
-                                        gpuDisabled = false
-                                        settingsRefreshTick++
-                                    },
-                                    clvkInstalled = clvkInstalled,
-                                    isBuiltinClvk = isBuiltinClvk,
-                                    maxVisits = maxVisits,
-                                    onMaxVisitsChange = { maxVisits = it },
-                                    maxTimeSec = maxTimeSec,
-                                    onMaxTimeSecChange = { maxTimeSec = it },
-                                    numThreads = numThreads,
-                                    onNumThreadsChange = { numThreads = it },
-                                    analysisPVLen = analysisPVLen,
-                                    onAnalysisPVLenChange = { analysisPVLen = it },
-                                    nnMaxBatchSize = nnMaxBatchSize,
-                                    onNnMaxBatchSizeChange = { nnMaxBatchSize = it },
-                                    visitCapContempt = visitCapContempt,
-                                    onVisitCapContemptChange = { visitCapContempt = OpponentVisitCap.normalize(it) },
-                                    allowResignation = allowResignation,
-                                    onAllowResignationChange = { allowResignation = it },
-                                    ponderingEnabled = ponderingEnabled,
-                                    onPonderingEnabledChange = { ponderingEnabled = it },
-                                    stoneSoundEnabled = stoneSoundEnabled,
-                                    onStoneSoundEnabledChange = { stoneSoundEnabled = it },
-                                    animationsEnabled = animationsEnabled,
-                                    onAnimationsEnabledChange = { animationsEnabled = it },
-                                    autoSaveEnabled = autoSaveEnabled,
-                                    onAutoSaveEnabledChange = {
-                                        autoSaveEnabled = it
-                                        if (it) {
-                                            scheduleAutoSave(force = true)
-                                        } else {
-                                            cancelAutoSave()
-                                            autoSaveAnchorMoves = autoSaveConfirmedMoves
-                                        }
-                                    },
-                                    autoSaveInterval = autoSaveInterval,
-                                    onAutoSaveIntervalChange = { requested ->
-                                        val normalized = AutoSavePolicy.normalizeInterval(requested)
-                                        if (normalized != autoSaveInterval) {
-                                            autoSaveInterval = normalized
-                                            // A shorter interval may already be due at this position.
-                                            scheduleAutoSave()
-                                        }
-                                    },
-                                    autoCopyTuneFiles = autoCopyTuneFiles,
-                                    onAutoCopyTuneFilesChange = { autoCopyTuneFiles = it },
-                                    themePreference = themePreference,
-                                    onThemePreferenceChange = { themePreference = it },
-                                    languagePreference = languagePreference,
-                                    onLanguagePreferenceChange = { languagePreference = it },
-                                    languageChangeEnabled = !(openClDownloading && !(showOnboarding && onboardingStep == OnboardingStep.Vulkan)),
-                                    openClImportStatus = openClImportStatus,
-                                    settingsRefreshTick = settingsRefreshTick,
-                                    onSettingsRefreshTickChange = { settingsRefreshTick++ },
-                                    onOpenClSetup = {
-                                        showOnboarding = true
-                                        onboardingFromSettings = true
-                                        onboardingStep = OnboardingStep.Vulkan
-                                    },
-                                    recreate = ::recreate,
-                                    onRestoreDefaults = ::restoreDefaultConfig,
-                                    onExportConfig = ::exportConfig,
-                                    onImportConfig = ::importConfig,
-                                    aiSettings = aiSettingsUi,
-                                    onAiGlobalChange = ::updateAiGlobalSettings,
-                                    aiConfigOf = { id -> aiContainer.config(id) },
-                                    onAiSaveProvider = ::updateAiProvider,
-                                    onAiDeleteProvider = ::removeAiProvider,
-                                    onAiTestProvider = ::testAiProvider,
-                                    onAiTestDraft = ::testAiDraft,
-                                    personalization = personalization,
-                                    onPersonalizationChange = { personalization = it },
-                                )
+                    val pagerState = rememberPagerState(pageCount = { 3 })
+                    LaunchedEffect(returnToReviews, reviewRecord == null) {
+                        if (returnToReviews && reviewRecord == null) {
+                            pagerState.scrollToPage(1)
+                            returnToReviews = false
+                        }
+                    }
+                    // Keep the main navigation composed while a review is open so the review screen
+                    // slides in over the previous page (library / home / settings) instead of over
+                    // an empty background. Training still replaces the main navigation entirely.
+                    if (!training) MainNavigation(pagerState, background) {
+                        // Keep the three destinations laid out so a two-tab jump never builds a page mid-animation.
+                        HorizontalPager(state = pagerState, beyondViewportPageCount = 2) { page ->
+                            androidx.compose.runtime.CompositionLocalProvider(LocalMainPageActive provides (pagerState.settledPage == page)) {
+                                when (page) {
+                                    0 -> HomeScreen(statusText)
+                                    1 -> ReviewLibrary(saveStore, pagerState.settledPage == 1, archive, archiveRevision,
+                                        extras = {
+                                            ReviewHub(reviewQueue, onTraining = { training = true })
+                                        },
+                                        open = { openReview(it) })
+                                    else -> SettingsScreen(
+                                        enginePreference = enginePreference,
+                                        onEnginePreferenceChange = { enginePreference = it },
+                                        forceGpu = forceGpu,
+                                        onForceGpuChange = { forceGpu = it },
+                                        gpuDisabled = gpuDisabled,
+                                        aiAssistantEnabled = aiAssistantEnabled,
+                                        onAiAssistantEnabledChange = {
+                                            aiAssistantEnabled = it
+                                            coachSession++
+                                            if (!it) aiContainer.coach.cancelPending()
+                                            aiTipVertices = emptyList()
+                                            aiAnalyzing = false
+                                            pendingAiQuestion = null
+                                            refreshAiSettingsUi()
+                                        },
+                                        showStartupLogs = showStartupLogs,
+                                        onShowStartupLogsChange = { showStartupLogs = it },
+                                        onResetGpuCrash = {
+                                            autotuneWatchdog.resetCrashLockout()
+                                            gpuDisabled = false
+                                            settingsRefreshTick++
+                                        },
+                                        clvkInstalled = clvkInstalled,
+                                        isBuiltinClvk = isBuiltinClvk,
+                                        maxVisits = maxVisits,
+                                        onMaxVisitsChange = { maxVisits = it },
+                                        maxTimeSec = maxTimeSec,
+                                        onMaxTimeSecChange = { maxTimeSec = it },
+                                        numThreads = numThreads,
+                                        onNumThreadsChange = { numThreads = it },
+                                        analysisPVLen = analysisPVLen,
+                                        onAnalysisPVLenChange = { analysisPVLen = it },
+                                        nnMaxBatchSize = nnMaxBatchSize,
+                                        onNnMaxBatchSizeChange = { nnMaxBatchSize = it },
+                                        visitCapContempt = visitCapContempt,
+                                        onVisitCapContemptChange = { visitCapContempt = OpponentVisitCap.normalize(it) },
+                                        allowResignation = allowResignation,
+                                        onAllowResignationChange = { allowResignation = it },
+                                        ponderingEnabled = ponderingEnabled,
+                                        onPonderingEnabledChange = { ponderingEnabled = it },
+                                        stoneSoundEnabled = stoneSoundEnabled,
+                                        onStoneSoundEnabledChange = { stoneSoundEnabled = it },
+                                        animationsEnabled = animationsEnabled,
+                                        onAnimationsEnabledChange = { animationsEnabled = it },
+                                        hideBoardButtonsDuringPlay = hideBoardButtonsDuringPlay,
+                                        onHideBoardButtonsDuringPlayChange = { hideBoardButtonsDuringPlay = it },
+                                        autoSaveEnabled = autoSaveEnabled,
+                                        onAutoSaveEnabledChange = {
+                                            autoSaveEnabled = it
+                                            if (it) {
+                                                scheduleAutoSave(force = true)
+                                            } else {
+                                                cancelAutoSave()
+                                                autoSaveAnchorMoves = autoSaveConfirmedMoves
+                                            }
+                                        },
+                                        autoSaveInterval = autoSaveInterval,
+                                        onAutoSaveIntervalChange = { requested ->
+                                            val normalized = AutoSavePolicy.normalizeInterval(requested)
+                                            if (normalized != autoSaveInterval) {
+                                                autoSaveInterval = normalized
+                                                // A shorter interval may already be due at this position.
+                                                scheduleAutoSave()
+                                            }
+                                        },
+                                        autoCopyTuneFiles = autoCopyTuneFiles,
+                                        onAutoCopyTuneFilesChange = { autoCopyTuneFiles = it },
+                                        forceGpuFp16 = forceGpuFp16,
+                                        onForceGpuFp16Change = { forceGpuFp16 = it },
+                                        customAnalysisParams = customAnalysisParams,
+                                        onCustomAnalysisParamsChange = ::onCustomAnalysisParamsChange,
+                                        customTuningParams = customTuningParams,
+                                        onCustomTuningParamsChange = ::onCustomTuningParamsChange,
+                                        customTuningFileExists = customTuningFileExists,
+                                        onImportCustomTuning = ::importCustomTuning,
+                                        themePreference = themePreference,
+                                        onThemePreferenceChange = { themePreference = it },
+                                        languagePreference = languagePreference,
+                                        onLanguagePreferenceChange = { languagePreference = it },
+                                        languageChangeEnabled = !(openClDownloading && !(showOnboarding && onboardingStep == OnboardingStep.Vulkan)),
+                                        openClImportStatus = openClImportStatus,
+                                        settingsRefreshTick = settingsRefreshTick,
+                                        onSettingsRefreshTickChange = { settingsRefreshTick++ },
+                                        onOpenClSetup = {
+                                            showOnboarding = true
+                                            onboardingFromSettings = true
+                                            onboardingStep = OnboardingStep.Vulkan
+                                        },
+                                        recreate = ::recreate,
+                                        onRestoreDefaults = ::restoreDefaultConfig,
+                                        onExportConfig = ::exportConfig,
+                                        onImportConfig = ::importConfig,
+                                        aiSettings = aiSettingsUi,
+                                        onAiGlobalChange = ::updateAiGlobalSettings,
+                                        aiConfigOf = { id -> aiContainer.config(id) },
+                                        onAiSaveProvider = ::updateAiProvider,
+                                        onAiDeleteProvider = ::removeAiProvider,
+                                        onAiTestProvider = ::testAiProvider,
+                                        onAiTestDraft = ::testAiDraft,
+                                        personalization = personalization,
+                                        onPersonalizationChange = { personalization = it },
+                                    )
+                                }
                             }
                         }
+                    }
+                    val selectedReview = reviewRecord
+                    if (selectedReview != null) {
+                        // Swallow touches so the page behind the entering review cannot be tapped.
+                        Box(
+                            Modifier.fillMaxSize().pointerInput(Unit) {
+                                awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
+                            }
+                        )
+                        ReviewWorkspace(selectedReview, models, reviewQueue, aiContainer, reviewStart) {
+                            reviewRecord = null
+                            reviewStart = null
+                        }
+                    } else if (training) {
+                        TrainingHost(archive, reviewQueue, ::openReview, ::verifyTraining) { training = false }
                     }
                     val lastDiag = remember { mutableStateOf(gpuDiag) }
                     if (gpuDiag != null) lastDiag.value = gpuDiag
@@ -2587,17 +2881,35 @@ class MainActivity : ComponentActivity() {
                 }
                 LoadingScreen(visible = engineLoading, message = engineLoadingMessage, onCancel = ::cancelEngineLoading,
                     showLogs = showStartupLogs, engine = engine)
-                GameOverDialog(
-                    visible = showGameOverDialog,
+                GameOverScreen(
+                    visible = showGameOverScreen,
                     title = gameOverTitle,
                     message = gameOverMessage,
+                    result = gameOverResult,
+                    won = gameOverWon,
+                    boardSize = completedGame?.boardSize ?: boardSize,
+                    moves = completedGame?.moves.orEmpty(),
+                    movesCount = completedGame?.moves?.size ?: board.moves.size,
+                    elapsed = formatClock(gameElapsedMs),
+                    humanColor = humanColor(),
+                    reviewEnabled = completedGame != null,
                     onPlayAgain = ::rematch,
+                    onReview = {
+                        completedGame?.let { record ->
+                            showGameOverScreen = false
+                            newGame()
+                            returnToReviews = true
+                            openReview(record)
+                        }
+                    },
                     onBackHome = {
-                        showGameOverDialog = false
+                        showGameOverScreen = false
                         newGame()
                     },
-                    onDismiss = { showGameOverDialog = false },
                 )
+                if (showRewardDialog) {
+                    RewardDialog(onDismiss = { showRewardDialog = false })
+                }
                 // top-right InfoBar: a cloud download is running outside the
                 // Vulkan install step (including after onboarding was finished).
                 if (openClDownloading && !(showOnboarding && onboardingStep == OnboardingStep.Vulkan)) {
@@ -2761,8 +3073,11 @@ class MainActivity : ComponentActivity() {
             if (uri != null) chooseModel(uri)
         }
 
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
+        // The model list scrolls under the acrylic; nested setup pages reserve the bar instead.
+        val bottom = LocalBottomBarHeight.current
+        val behindBar = models.isNotEmpty() && showPlayFor == null && !showNetImport && !showSavePicker
+        Box(Modifier.fillMaxSize().padding(bottom = if (behindBar) 0.dp else bottom)) {
+            Column(Modifier.fillMaxSize().padding(16.dp, 16.dp, 16.dp, if (behindBar) 0.dp else 16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.app_name),
@@ -2790,7 +3105,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = if (behindBar) bottom + 16.dp else 0.dp)) {
                         Text(stringResource(R.string.models_title), fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         models.forEach { file ->
@@ -2859,11 +3174,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            if (showSavePicker) BackHandler { showSavePicker = false }
+            var savedGames by remember { mutableStateOf<List<GameSaveStore.SavedGame>>(emptyList()) }
+            LaunchedEffect(showSavePicker, saveListTick) {
+                if (showSavePicker) savedGames = withContext(Dispatchers.IO) { saveStore.list() }
+            }
 
             SavePickerScreen(
                 visible = showSavePicker,
-                saves = remember(saveListTick) { saveStore.list() },
+                saves = savedGames,
                 onPick = { saved ->
                     showSavePicker = false
                     showPlayFor?.let { model ->
@@ -2921,7 +3239,7 @@ class MainActivity : ComponentActivity() {
         AnimatedVisibility(
             visible = visible,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            exit = slideOutVertically(targetOffsetY = { it }),
         ) {
             content()
         }
@@ -2929,7 +3247,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun NetImportContent(onBack: () -> Unit) {
-        BackHandler { onBack() }
+        BackHandler(enabled = LocalMainPageActive.current) { onBack() }
         val context = LocalContext.current
         var models by remember { mutableStateOf(listOf<NetworkModel>()) }
         var loading by remember { mutableStateOf(true) }
@@ -2941,6 +3259,8 @@ class MainActivity : ComponentActivity() {
         val totalBytes = remember { mutableStateMapOf<String, Long>() }
         val jobs = remember { mutableStateMapOf<String, Job>() }
         var toDelete by remember { mutableStateOf<NetworkModel?>(null) }
+        // Keeps the dialog text intact while it fades out after toDelete is cleared.
+        val lastDelete = remember { mutableStateOf<NetworkModel?>(null) }
         var selectedTag by remember { mutableStateOf("") }
         var showStorageDialog by remember { mutableStateOf(false) }
         var pendingDownload by remember { mutableStateOf<NetworkModel?>(null) }
@@ -3083,7 +3403,8 @@ class MainActivity : ComponentActivity() {
                                                             overflow = TextOverflow.Ellipsis,
                                                         )
                                                         Text(
-                                                            stringResource(R.string.net_rating, model.rating.toInt(), model.date.take(10)),
+                                                            if (model.tag == "human") stringResource(R.string.net_human_desc)
+                                                            else stringResource(R.string.net_rating, model.rating.toInt(), model.date.take(10)),
                                                             fontSize = 12.sp,
                                                         )
                                                     }
@@ -3095,7 +3416,10 @@ class MainActivity : ComponentActivity() {
                                                                 fontSize = 12.sp,
                                                                 modifier = Modifier.align(Alignment.CenterVertically),
                                                             )
-                                                            SubtleButton(onClick = { toDelete = model }) {
+                                                            SubtleButton(onClick = {
+                                                                lastDelete.value = model
+                                                                toDelete = model
+                                                            }) {
                                                                 Text(stringResource(R.string.delete))
                                                             }
                                                         }
@@ -3148,13 +3472,14 @@ class MainActivity : ComponentActivity() {
                 onDismiss = { toDelete = null },
                 title = stringResource(R.string.delete_model_title),
             ) {
-                Text(stringResource(R.string.delete_model_confirm, toDelete?.name ?: ""))
+                val model = toDelete ?: lastDelete.value
+                Text(stringResource(R.string.delete_model_confirm, model?.name ?: ""))
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     SubtleButton(onClick = { toDelete = null }) { Text(stringResource(R.string.back)) }
                     AccentButton(onClick = {
-                        toDelete?.let { model ->
-                            val file = NetworkStore.installedFile(model)
+                        model?.let { target ->
+                            val file = NetworkStore.installedFile(target)
                             if (file.delete()) {
                                 downloadedTick++
                                 refreshModels()
@@ -3275,25 +3600,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Slightly smaller than Fluent's default 14sp body text, used across the game title bars. */
+    private val GameTitleBarFontSize = 13.sp
+
     @Composable
     private fun GameTopBar(
         busy: Boolean,
         onBack: () -> Unit,
         onSave: () -> Unit,
         onNew: () -> Unit,
+        onFullscreen: () -> Unit,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SubtleButton(onClick = onBack, disabled = busy) { Text(stringResource(R.string.back)) }
+            SubtleButton(onClick = onBack, disabled = busy) {
+                Text(stringResource(R.string.back), fontSize = GameTitleBarFontSize)
+            }
             val capLabel = if (visitCapContempt > 0) stringResource(R.string.visit_cap_badge, visitCapContempt) else null
             Text("$boardSize ${if (engineMode == "gpu") "· GPU" else "· CPU"}" +
-                if (capLabel != null) " · $capLabel" else "")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SubtleButton(onClick = onSave, disabled = busy) { Text(stringResource(R.string.save_game)) }
-                SubtleButton(onClick = onNew, disabled = busy) { Text(stringResource(R.string.new_game)) }
+                if (capLabel != null) " · $capLabel" else "", fontSize = GameTitleBarFontSize)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                SubtleButton(onClick = onSave, disabled = busy) {
+                    Text(stringResource(R.string.save_game), fontSize = GameTitleBarFontSize)
+                }
+                SubtleButton(onClick = onNew, disabled = busy) {
+                    Text(stringResource(R.string.new_game), fontSize = GameTitleBarFontSize)
+                }
+                FullscreenToggleButton(fullscreen = false, onClick = onFullscreen)
             }
         }
     }
@@ -3384,7 +3720,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun GameBoardStage(busy: Boolean, modifier: Modifier = Modifier) {
+    private fun GameBoardStage(
+        busy: Boolean,
+        modifier: Modifier = Modifier,
+        zoom: BoardZoom = BoardZoom.Identity,
+        zoomEnabled: Boolean = false,
+        onZoomChange: (BoardZoom) -> Unit = {},
+    ) {
         val plan = aiPlanVertex
         val focusing = focusStudyEnabled && !busy && board.currentPlayer != engineColor
         BoardView(
@@ -3409,6 +3751,9 @@ class MainActivity : ComponentActivity() {
             focusVertex = if (focusing) focusStudyTarget else null,
             outerPadding = personalization.boardSpacing.dp,
             animationsEnabled = animationsEnabled,
+            zoom = zoom,
+            zoomEnabled = zoomEnabled,
+            onZoomChange = onZoomChange,
             modifier = modifier.then(
                 if (personalization.hasBackground) {
                     Modifier.graphicsLayer { alpha = personalization.boardAlpha }
@@ -3501,6 +3846,8 @@ class MainActivity : ComponentActivity() {
         var showPassConfirm by remember { mutableStateOf(false) }
         var showUndoConfirm by remember { mutableStateOf(false) }
         var undoDontAskAgain by remember { mutableStateOf(false) }
+        var fullscreen by rememberSaveable { mutableStateOf(false) }
+        var boardZoom by remember { mutableStateOf(BoardZoom.Identity) }
         val requestPass: () -> Unit = { if (!busy) showPassConfirm = true }
         val requestUndo: () -> Unit = {
             if (!busy) {
@@ -3512,7 +3859,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        val tools: @Composable () -> Unit = {
+        var guideMode by remember { mutableStateOf(false) }
+        val pagerState = rememberPagerState(pageCount = { 2 })
+        val enterFullscreen: () -> Unit = {
+            // Entering fullscreen leaves the study tools behind: close focus study (and its
+            // pending picker) so the minimal board-only view never stays in focus-selection mode.
+            dismissFocusStudyDialog()
+            stopFocusStudy()
+            guideMode = false
+            boardZoom = BoardZoom.Identity
+            fullscreen = true
+        }
+        val exitFullscreen: () -> Unit = {
+            fullscreen = false
+            boardZoom = BoardZoom.Identity
+        }
+        // Portrait keeps the fullscreen toggle in the top bar; the landscape rail has no top bar,
+        // so its toolbar (BoardTools) renders the extra toggle itself.
+        val tools: @Composable (Boolean) -> Unit = { includeFullscreen ->
             val focusAvailable = gameActive && !busy && !replayingSave && board.currentPlayer != engineColor
             BoardTools(showMoveNumbers, ::updateShowMoveNumbers, review = {
                 if (!busy && currentPv.isEmpty()) startHumanPositionAnalysis()
@@ -3521,13 +3885,17 @@ class MainActivity : ComponentActivity() {
                 focusActive = focusStudyEnabled,
                 focusAvailable = focusAvailable || focusStudyEnabled,
                 onFocus = { if (focusStudyEnabled) stopFocusStudy() else requestFocusStudy() },
+                showFullscreen = includeFullscreen,
+                fullscreen = fullscreen,
+                onFullscreen = enterFullscreen,
             )
         }
-        var guideMode by remember { mutableStateOf(false) }
-        val pagerState = rememberPagerState(pageCount = { 2 })
+        HideSystemBarsInFullscreen(fullscreen)
 
         BackHandler(enabled = gameActive && !showLogs && !showReview) {
-            if (guideMode) {
+            if (fullscreen) {
+                exitFullscreen()
+            } else if (guideMode) {
                 guideMode = false
             } else if (focusStudyEnabled) {
                 stopFocusStudy()
@@ -3559,6 +3927,36 @@ class MainActivity : ComponentActivity() {
                     animationSpec = tween(360, easing = FastOutSlowInEasing))
             }
             val railWidth = ((maxWidth - maxHeight) / 2).coerceAtLeast(minOf(150.dp, maxWidth * .27f))
+            val boardOnly = GameChromePolicy.boardOnly(fullscreen, hideBoardButtonsDuringPlay)
+            if (boardOnly) {
+                // Minimal play view: the board fills the window and the only overlay is the
+                // fullscreen toggle (plus a zoom reset chip while a fullscreen zoom is active).
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    GameBoardStage(
+                        busy = busy,
+                        modifier = Modifier.fillMaxSize(),
+                        zoom = boardZoom,
+                        zoomEnabled = GameChromePolicy.zoomEnabled(fullscreen),
+                        onZoomChange = { boardZoom = it },
+                    )
+                    Column(
+                        Modifier.align(Alignment.TopEnd).padding(12.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FullscreenOverlayButton(
+                            fullscreen = fullscreen,
+                            onClick = { if (fullscreen) exitFullscreen() else enterFullscreen() },
+                        )
+                        if (fullscreen && boardZoom.isZoomed) {
+                            BoardZoomResetChip(
+                                scale = boardZoom.scale,
+                                onClick = { boardZoom = BoardZoom.Identity },
+                            )
+                        }
+                    }
+                }
+            } else {
             // Landscape needs only the status-bar safe inset; portrait keeps all gesture/navigation insets.
             Column(Modifier.fillMaxSize().then(
                 if (landscape) Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()
@@ -3570,6 +3968,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onSave = { saveGame() },
                     onNew = { showNewConfirm = true },
+                    onFullscreen = enterFullscreen,
                 )
                 if (twoPane) {
                     Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -3580,14 +3979,14 @@ class MainActivity : ComponentActivity() {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween) {
                                     SubtleButton(onClick = { if (guideMode) guideMode = false else showExitConfirm = true }, disabled = busy) {
-                                        Text(stringResource(R.string.back))
+                                        Text(stringResource(R.string.back), fontSize = GameTitleBarFontSize)
                                     }
                                     val capLabel = if (visitCapContempt > 0) stringResource(R.string.visit_cap_badge, visitCapContempt) else null
                                     Text("$boardSize · ${engineMode.uppercase()}" +
                                         if (capLabel != null) " · $capLabel" else "", style = FluentTheme.typography.caption,
-                                        modifier = Modifier.padding(end = 4.dp))
+                                        fontSize = 12.sp, modifier = Modifier.padding(end = 4.dp))
                                 }
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { tools() }
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { tools(true) }
                                 PkWinrateBar(compact = true)
                                 CaptureSummaryRow()
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -3631,7 +4030,7 @@ class MainActivity : ComponentActivity() {
                                     guideMode = guideMode,
                                     onToggleGuide = { guideMode = it },
                                     landscape = landscape,
-                                    tools = tools,
+                                    tools = { tools(false) },
                                     onPass = requestPass,
                                     onUndo = requestUndo,
                                 )
@@ -3657,7 +4056,7 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.size(boardSide).align(Alignment.CenterHorizontally),
                                     )
                                     Spacer(Modifier.height(4.dp))
-                                    GameActionRow(busy, tools, onPass = requestPass, onUndo = requestUndo)
+                                    GameActionRow(busy, { tools(false) }, onPass = requestPass, onUndo = requestUndo)
                                     if (gameActive) {
                                         // Commentary gets the remaining height and scrolls inside it; its loading
                                         // indicator, bubbles and AI replies can no longer resize the board above.
@@ -3744,6 +4143,7 @@ class MainActivity : ComponentActivity() {
                         rawResponse = aiRawResponse,
                     )
                 }
+            }
             }
         }
 
@@ -3845,10 +4245,11 @@ class MainActivity : ComponentActivity() {
             1 -> false
             else -> isSystemInDarkTheme()
         }
+        val currentWinrate = winrate
         val humanWin = when {
-            winrate == null -> 0.5f
-            humanColor == 'B' -> winrate!!.coerceIn(0f, 1f)
-            else -> 1f - winrate!!.coerceIn(0f, 1f)
+            currentWinrate == null -> 0.5f
+            humanColor == 'B' -> currentWinrate.coerceIn(0f, 1f)
+            else -> 1f - currentWinrate.coerceIn(0f, 1f)
         }
         val humanPctText = formatWinratePct(humanWin)
         val aiPctText = formatWinratePct(1f - humanWin)

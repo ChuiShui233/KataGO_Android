@@ -1,0 +1,33 @@
+<resources>
+    <string name="note_edit">Bearbeiten</string>
+    <string name="note_preview">Vorschau</string>
+    <string name="note_empty_preview">Noch nichts für die Vorschau. Wechsle zu Bearbeiten, um eine Notiz zu schreiben.</string>
+    <string name="note_placeholder">Notiz in Markdown schreiben…</string>
+    <string name="note_markdown_hint">Markdown: Überschriften, fett, kursiv, Listen, Zitate, Code und Links</string>
+    <string name="note_saved_count">Gespeicherte Notizen (%1$d)</string>
+    <string name="note_ai_title">KI-Zugnotizen</string>
+    <string name="note_ai_subtitle">Erzeugt Markdown-Vorschläge aus analysierten Stellungen. Prüfe sie in der Vorschau und füge alle oder ausgewählte Notizen hinzu. Bestehende Notizen werden nicht ersetzt.</string>
+    <string name="note_ai_need_full">Schließe zuerst die vollständige KataGo-Analyse ab, um Notizen je Zug zu erzeugen.</string>
+    <string name="note_ai_scope_key">Schlüsselzüge (%1$d)</string>
+    <string name="note_ai_scope_all">Alle Züge (%1$d)</string>
+    <string name="note_ai_no_key">Keine Schlüsselzüge erkannt. Wähle „Alle Züge“, um für jeden Zug eine Notiz zu erstellen.</string>
+    <string name="note_ai_generating">Wird erzeugt…</string>
+    <string name="note_ai_generate">Zugnotizen erzeugen</string>
+    <string name="note_ai_progress">Stapel %1$d / %2$d</string>
+    <string name="note_ai_consent">Zug-, Kandidaten- und Bewertungsdaten des gewählten Bereichs werden zur Erstellung von Notizvorschlägen an den konfigurierten KI-Anbieter gesendet. Dabei können Kosten entstehen. Notizen werden erst nach Vorschau und Bestätigung lokal gespeichert.</string>
+    <string name="note_ai_preview_title">KI-Notizvorschläge prüfen</string>
+    <string name="note_ai_preview_hint">Wähle alle oder einzelne Notizen und bestätige. Bei Zügen mit vorhandener Notiz wird der Vorschlag nach dem Originaltext mit Trennlinie angehängt.</string>
+    <string name="note_ai_partial">%1$d Notizen für %2$d angeforderte Züge erhalten. Du kannst die vorhandenen Vorschläge hinzufügen.</string>
+    <string name="note_ai_select_all">Alle auswählen</string>
+    <string name="note_ai_clear_selection">Auswahl aufheben</string>
+    <string name="note_ai_will_append">Vorhandene Notiz · wird ergänzt</string>
+    <string name="note_ai_add_selected">Auswahl hinzufügen (%1$d)</string>
+    <string name="note_ai_added">%1$d KI-Notizen hinzugefügt. Deine ursprünglichen Notizen blieben erhalten.</string>
+    <string name="note_ai_nothing_added">Nichts hinzugefügt: Vorschläge sind bereits vorhanden oder überschreiten das Längenlimit.</string>
+    <string name="note_ai_section">Notizen des KI-Trainers</string>
+    <string name="note_ai_invalid_response">Die KI-Antwort konnte nicht als Zugnotizen gelesen werden. Bitte erneut versuchen.</string>
+    <string name="note_ai_add_all">Alle hinzufügen (%1$d)</string>
+    <string name="note_ai_regenerate">Neu erzeugen</string>
+    <string name="note_ai_view">Vorschläge ansehen (%1$d)</string>
+    <string name="note_delete_confirm">Die %1$d ausgewählten Notizen löschen? Dies kann nicht rückgängig gemacht werden.</string>
+</resources>

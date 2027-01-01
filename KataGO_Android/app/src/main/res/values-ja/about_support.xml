@@ -1,0 +1,11 @@
+<resources>
+    <string name="about_support_title">作者を応援</string>
+    <string name="about_support_hint">気に入っていただけたら、コードをスキャンして応援をお願いします！</string>
+    <string name="about_support_note">応援は任意で、機能には影響しません。</string>
+    <string name="about_qq_title">QQ 交流グループ</string>
+    <string name="about_qq_group">グループ番号：%1$s</string>
+    <string name="about_qq_hint">リンクをタップして公式「吹水」雑談グループに参加しましょう。</string>
+    <string name="about_qq_join">グループに参加</string>
+    <string name="about_qq_copy">番号をコピー</string>
+    <string name="about_qq_copied">グループ番号をコピーしました</string>
+</resources>

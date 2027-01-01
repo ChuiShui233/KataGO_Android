@@ -7,7 +7,10 @@ data class AiProviderConfig(
     val id: String,
     /** User-chosen display name shown in the provider list and routing UI. */
     val displayName: String = "",
-    /** Wire protocol: [PROTOCOL_OPENAI] (default, compatible with most vendors), [PROTOCOL_ANTHROPIC] or [PROTOCOL_GEMINI]. */
+    /**
+     * Wire protocol: [PROTOCOL_OPENAI] (default, compatible with most vendors),
+     * [PROTOCOL_ANTHROPIC], [PROTOCOL_GEMINI] or [PROTOCOL_CLOUDFLARE] (Workers AI).
+     */
     val protocol: String = PROTOCOL_OPENAI,
     val enabled: Boolean = false,
     val apiKey: String = "",
@@ -23,10 +26,11 @@ data class AiProviderConfig(
         const val PROTOCOL_OPENAI = "openai"
         const val PROTOCOL_ANTHROPIC = "anthropic"
         const val PROTOCOL_GEMINI = "gemini"
+        const val PROTOCOL_CLOUDFLARE = "cloudflare"
 
         /** Default per-request output budget for newly added providers. */
         const val DEFAULT_MAX_TOKENS = 4096
 
-        val PROTOCOLS = listOf(PROTOCOL_OPENAI, PROTOCOL_ANTHROPIC, PROTOCOL_GEMINI)
+        val PROTOCOLS = listOf(PROTOCOL_OPENAI, PROTOCOL_ANTHROPIC, PROTOCOL_GEMINI, PROTOCOL_CLOUDFLARE)
     }
 }

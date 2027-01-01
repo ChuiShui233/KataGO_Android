@@ -108,6 +108,8 @@ class AiConfigStore(context: Context) : AiConfigSource {
             showCommentary = prefs.getBoolean("ai.showCommentary", true),
             showAiPlan = prefs.getBoolean("ai.showAiPlan", false),
             disableReasoning = prefs.getBoolean("ai.disableReasoning", false),
+            customPrompt = AiCustomPrompt.normalize(prefs.getString("ai.customPrompt", "") ?: ""),
+            customPromptEnabled = prefs.getBoolean("ai.customPromptEnabled", false),
         )
     }
 
@@ -123,6 +125,8 @@ class AiConfigStore(context: Context) : AiConfigSource {
             .putBoolean("ai.showCommentary", settings.showCommentary)
             .putBoolean("ai.showAiPlan", settings.showAiPlan)
             .putBoolean("ai.disableReasoning", settings.disableReasoning)
+            .putString("ai.customPrompt", AiCustomPrompt.normalize(settings.customPrompt))
+            .putBoolean("ai.customPromptEnabled", settings.customPromptEnabled)
             .apply()
     }
 

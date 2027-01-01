@@ -1,0 +1,18 @@
+<resources>
+    <string name="rq_title">検討キュー</string>
+    <string name="rq_eta">残り約 %1$s</string>
+    <string name="rq_queued">待機中</string>
+    <string name="rq_running">解析中</string>
+    <string name="rq_paused">一時停止中</string>
+    <string name="rq_failed">失敗</string>
+    <string name="rq_cancelled">キャンセル済み</string>
+    <string name="rq_pause">一時停止</string>
+    <string name="rq_resume">再開</string>
+    <string name="rq_retry">再試行</string>
+    <string name="rq_restart">再解析</string>
+    <string name="rq_remove">一覧から削除</string>
+    <string name="rq_less">閉じる</string>
+    <string name="rq_more">すべて表示</string>
+    <string name="rq_model_changed">モデルが変更または削除されました。再度選択してください。</string>
+    <string name="rq_incomplete">解析が中断されました。残りの局面を再試行してください。</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="nav_opacity">Deckkraft der unteren Leiste</string>
+    <string name="nav_blur">Weichzeichnung der unteren Leiste</string>
+</resources>

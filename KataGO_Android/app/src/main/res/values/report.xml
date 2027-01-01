@@ -1,0 +1,24 @@
+<resources>
+    <string name="report_capture">Capture</string>
+    <string name="report_captured">Captured next move</string>
+    <string name="report_atari">Atari</string>
+    <string name="report_self_atari">Self-atari</string>
+    <string name="report_direction">Far from first choice</string>
+    <string name="report_turn">Lead reversals</string>
+    <string name="report_match">Top choice</string>
+    <string name="report_points">Points lost</string>
+    <string name="report_rate">Win rate drop</string>
+    <string name="report_other">Played move</string>
+    <string name="report_samples">Evaluated moves</string>
+    <string name="report_match_rate">AI match</string>
+    <string name="report_avg_rate">Avg. win rate loss</string>
+    <string name="report_avg_points">Avg. points lost</string>
+    <string name="report_good">Key moves</string>
+    <string name="report_phases">Mistakes / moves by phase</string>
+    <string name="report_limits">Estimates from adjacent positions with ≥32 visits each. Phases approximate by board size. Top choices are not flagged as errors.</string>
+    <string name="report_mistakes">Mistakes</string>
+    <string name="report_lead">Score lead · + Black / − White</string>
+    <string name="report_white">White win rate</string>
+    <string name="report_jump">Tap to jump</string>
+    <string-array name="report_severity"><item>Normal</item><item>Watch</item><item>Possible error</item><item>Serious error</item><item>Major error</item></string-array>
+</resources>

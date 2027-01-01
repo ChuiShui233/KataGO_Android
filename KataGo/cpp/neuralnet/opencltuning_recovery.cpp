@@ -736,7 +736,9 @@ State::State(
 State::~State() {}
 
 void State::log(const std::string& msg) const {
-  if(logFn_) logFn_("[AutotuneRecovery] " + msg);
+  // The caller's LogFn wrapper adds the "[AutotuneRecovery] " tag (see opencltuner.cpp).
+  // Prefixing here as well would duplicate it in every state log line.
+  if(logFn_) logFn_(msg);
 }
 
 std::string State::checkpointPath(const std::string& dir) { return dir + "/" + CHECKPOINT_FILENAME; }

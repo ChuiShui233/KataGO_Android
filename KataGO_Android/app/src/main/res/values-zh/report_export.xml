@@ -1,0 +1,11 @@
+<resources>
+    <string name="md_export">导出 .md</string>
+    <string name="md_saved">Markdown 报告已保存</string>
+    <string name="md_move">手数</string>
+    <string name="md_played">实战</string>
+    <string name="md_best">AI 首选</string>
+    <string name="md_detail">逐手局面数据</string>
+    <string name="md_note">列表胜率按落子方计算，逐手表显示落子后的局面。破折号表示暂无数据。</string>
+    <string name="md_tags">诊断</string>
+    <string name="md_visits">搜索次数</string>
+</resources>

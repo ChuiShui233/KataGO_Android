@@ -1,0 +1,19 @@
+<resources>
+    <string name="replay_tab">棋局回放</string>
+    <string name="replay_first">开局</string>
+    <string name="replay_last">终局</string>
+    <string name="replay_play">播放</string>
+    <string name="replay_pause">暂停</string>
+    <string name="replay_jump">跳转手数</string>
+    <string name="replay_prev">上一失误</string>
+    <string name="replay_next">下一失误</string>
+    <string name="replay_trial">自由试下</string>
+    <string name="replay_leave">退出试下</string>
+    <string name="replay_illegal">此处不能落子</string>
+    <string name="replay_candidates">候选点</string>
+    <string name="replay_heat">地盘热力图</string>
+    <string name="replay_heat_missing">此局面暂无地盘数据。</string>
+    <string name="replay_heat_hint">黑白色块表示黑白双方的预计控制区域。</string>
+    <string name="replay_candidate_hint">绿色为首选，蓝色为其他候选，数字为搜索次数占比。</string>
+    <string name="replay_trial_hint">点棋盘试下，退出后恢复实战。</string>
+</resources>

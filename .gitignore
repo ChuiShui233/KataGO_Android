@@ -41,3 +41,6 @@ vulkan-build/clvk/build/
 .DS_Store
 Thumbs.db
 *.bak
+
+# WorkBuddy AI project data (memory/logs, not part of the release)
+.workbuddy-ai/

@@ -1,0 +1,14 @@
+<resources>
+    <string name="ai_custom_prompt_title">自訂提示詞</string>
+    <string name="ai_custom_prompt_hint">為對局講解、全域分析、復盤教練和問答補充你的要求，例如講解風格、術語或關注重點。自訂內容僅作補充，不會取代事實依據與輸出規則。</string>
+    <string name="ai_custom_prompt_enable">啟用自訂提示詞</string>
+    <string name="ai_custom_prompt_placeholder">例如：用簡短易懂的繁體中文講解，先說明這步棋的意圖，再給出一條可執行的學習建議。</string>
+    <string name="ai_custom_prompt_save">儲存提示詞</string>
+    <string name="ai_custom_prompt_saved">已儲存，新的 AI 請求將使用此提示詞。</string>
+    <string name="ai_custom_prompt_reset">恢復預設</string>
+    <string name="ai_custom_prompt_empty">提示詞為空，不會附加自訂要求。</string>
+    <string name="ai_custom_prompt_active">已啟用，僅補充要求；事實依據與輸出規則仍然有效。</string>
+    <string name="rc_custom_prompt_hint">想調整講解風格？可在「設定 → AI 助手 → 自訂提示詞」中設定。</string>
+    <string name="ai_custom_prompt_count">%1$d / %2$d</string>
+    <string name="ai_custom_prompt_privacy">啟用後，這段文字會隨 AI 請求傳送給你選擇的服務商，請勿填寫密碼、API Key 或其他敏感資訊。</string>
+</resources>

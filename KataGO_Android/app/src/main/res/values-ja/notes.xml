@@ -1,0 +1,33 @@
+<resources>
+    <string name="note_edit">編集</string>
+    <string name="note_preview">プレビュー</string>
+    <string name="note_empty_preview">プレビューできる内容がありません。「編集」に切り替えてメモを書いてください。</string>
+    <string name="note_placeholder">Markdown でメモを書く…</string>
+    <string name="note_markdown_hint">Markdown 対応：見出し、太字、斜体、リスト、引用、コード、リンク</string>
+    <string name="note_saved_count">保存済みメモ（%1$d）</string>
+    <string name="note_ai_title">AI 棋譜メモ</string>
+    <string name="note_ai_subtitle">解析済みの局面から Markdown メモの提案を生成します。プレビュー後、すべてまたは選択したメモだけを追加できます。既存のメモは置き換えません。</string>
+    <string name="note_ai_need_full">一手ごとのメモを生成する前に、全局の KataGo 解析を完了してください。</string>
+    <string name="note_ai_scope_key">重要な手（%1$d）</string>
+    <string name="note_ai_scope_all">すべての手（%1$d）</string>
+    <string name="note_ai_no_key">重要な手は見つかりませんでした。「すべての手」を選ぶと一手ごとにメモを生成します。</string>
+    <string name="note_ai_generating">生成中…</string>
+    <string name="note_ai_generate">棋譜メモを自動作成</string>
+    <string name="note_ai_progress">バッチ %1$d / %2$d</string>
+    <string name="note_ai_consent">選択範囲の着手・候補・勝率評価データを設定済みの AI プロバイダーへ送信し、メモ案を生成します。料金が発生する場合があります。メモはプレビューして確認した後、この端末にのみ書き込まれます。</string>
+    <string name="note_ai_preview_title">AI メモ案を確認</string>
+    <string name="note_ai_preview_hint">すべて、または個別のメモを選択して確定してください。既存のメモがある手には、元の文章を残したまま区切り線の後に追記します。</string>
+    <string name="note_ai_partial">%2$d 手を依頼し、%1$d 件の有効な提案が返りました。利用可能な提案だけ追加できます。</string>
+    <string name="note_ai_select_all">すべて選択</string>
+    <string name="note_ai_clear_selection">選択解除</string>
+    <string name="note_ai_will_append">既存メモあり・追記します</string>
+    <string name="note_ai_add_selected">選択を追加（%1$d）</string>
+    <string name="note_ai_added">AI メモを %1$d 件追加しました。元のメモは変更されていません。</string>
+    <string name="note_ai_nothing_added">追加されたメモはありません。すでに追加済みか、メモの文字数上限を超える可能性があります。</string>
+    <string name="note_ai_section">AI コーチのメモ</string>
+    <string name="note_ai_invalid_response">AI の応答を棋譜メモとして読み取れませんでした。再試行してください。</string>
+    <string name="note_ai_add_all">すべて追加（%1$d）</string>
+    <string name="note_ai_regenerate">再生成</string>
+    <string name="note_ai_view">提案を表示（%1$d）</string>
+    <string name="note_delete_confirm">選択した %1$d 件のメモを削除しますか？この操作は元に戻せません。</string>
+</resources>

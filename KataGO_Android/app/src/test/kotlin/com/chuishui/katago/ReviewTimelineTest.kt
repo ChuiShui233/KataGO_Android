@@ -6,6 +6,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReviewTimelineTest {
+    @Test fun setupIsUnnumberedAndVariationUsesActualPlayerAtBranch() {
+        val record = parseReviewSgf("(;SZ[9]AB[aa][ii]HA[2]PL[W];W[ba];B[dd])".toByteArray())
+        val history = ReviewTimeline(9, record.moves, emptyList(), record.setup, record.nextPlayer)
+        val start = history.frame(false, 0)
+        assertEquals('W', start.nextPlayer)
+        assertEquals('B', start.grid[0])
+        assertEquals(0, start.numbers[0])
+        val branch = ReviewTimeline(9, emptyList(), listOf("A8", "D4"), record.setup, start.nextPlayer)
+        assertEquals('W', branch.frame(true, 1).grid[9])
+        assertEquals('B', branch.frame(true, 2).grid[48])
+        assertEquals(' ', history.frame(false, 2).grid[9])
+        assertEquals(1, history.frame(false, 1).numbers[1])
+    }
+
+    @Test fun singleMoveAndResumeSkipCachedPositions() {
+        assertEquals(listOf(0), reviewSteps(0, 5, false, emptySet()))
+        assertEquals(listOf(2, 3), reviewSteps(3, 5, false, emptySet()))
+        assertEquals(listOf(0, 1, 4, 5), reviewSteps(3, 5, true, setOf(2, 3)))
+        assertTrue(reviewSteps(3, 5, false, setOf(2, 3)).isEmpty())
+    }
+
     @Test fun captureAndPassInVariationLeaveTheRealGameIntact() {
         val live = BoardState(9)
         live.forcePlay(1, 'B')

@@ -1,0 +1,18 @@
+<resources>
+    <string name="rq_title">复盘队列</string>
+    <string name="rq_eta">预计剩余 %1$s</string>
+    <string name="rq_queued">等待中</string>
+    <string name="rq_running">分析中</string>
+    <string name="rq_paused">已暂停</string>
+    <string name="rq_failed">分析失败</string>
+    <string name="rq_cancelled">已取消</string>
+    <string name="rq_pause">暂停</string>
+    <string name="rq_resume">继续</string>
+    <string name="rq_retry">重试</string>
+    <string name="rq_restart">重新分析</string>
+    <string name="rq_remove">移出列表</string>
+    <string name="rq_less">收起</string>
+    <string name="rq_more">展开全部</string>
+    <string name="rq_model_changed">模型已更改或不存在，请重新选择模型。</string>
+    <string name="rq_incomplete">分析中断，请重试以完成剩余局面。</string>
+</resources>

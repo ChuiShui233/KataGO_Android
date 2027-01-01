@@ -1,0 +1,19 @@
+<resources>
+    <string name="replay_tab">Replay</string>
+    <string name="replay_first">First</string>
+    <string name="replay_last">Last</string>
+    <string name="replay_play">Play</string>
+    <string name="replay_pause">Pause</string>
+    <string name="replay_jump">Go to move</string>
+    <string name="replay_prev">Previous mistake</string>
+    <string name="replay_next">Next mistake</string>
+    <string name="replay_trial">Try moves</string>
+    <string name="replay_leave">End trial</string>
+    <string name="replay_illegal">Illegal move</string>
+    <string name="replay_candidates">Candidates</string>
+    <string name="replay_heat">Ownership</string>
+    <string name="replay_heat_missing">No ownership data at this move.</string>
+    <string name="replay_heat_hint">Dark and light squares indicate expected Black and White control.</string>
+    <string name="replay_candidate_hint">Green: first choice. Blue: alternatives. Numbers show visit shares.</string>
+    <string name="replay_trial_hint">Tap the board to try moves. Leaving discards them.</string>
+</resources>

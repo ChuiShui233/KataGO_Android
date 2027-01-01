@@ -1,0 +1,14 @@
+<resources>
+    <string name="ai_custom_prompt_title">Eigener Prompt</string>
+    <string name="ai_custom_prompt_hint">Ergänze Wünsche für Live-Kommentar, globale Analyse, Replay-Coaching und Fragen, etwa Tonalität, Begriffe oder Schwerpunkte. Die Angaben ergänzen die Regeln zu Fakten und Ausgabe, ersetzen sie aber nicht.</string>
+    <string name="ai_custom_prompt_enable">Eigenen Prompt aktivieren</string>
+    <string name="ai_custom_prompt_placeholder">Zum Beispiel: Kurz und einfach erklären, zuerst die Absicht des Zuges nennen und danach einen praktischen Lerntipp geben.</string>
+    <string name="ai_custom_prompt_save">Prompt speichern</string>
+    <string name="ai_custom_prompt_saved">Gespeichert. Neue KI-Anfragen verwenden diese Anweisungen.</string>
+    <string name="ai_custom_prompt_reset">Standard wiederherstellen</string>
+    <string name="ai_custom_prompt_empty">Leerer Prompt. Es werden keine eigenen Anweisungen angehängt.</string>
+    <string name="ai_custom_prompt_active">Aktiv. Ergänzt nur Wünsche; Fakten- und Ausgaberegeln gelten weiter.</string>
+    <string name="rc_custom_prompt_hint">Andere Erklärweisen? Einstellungen → KI-Assistent → Eigener Prompt.</string>
+    <string name="ai_custom_prompt_count">%1$d / %2$d</string>
+    <string name="ai_custom_prompt_privacy">Wenn aktiviert, wird dieser Text mit KI-Anfragen an den gewählten Anbieter gesendet. Keine Passwörter, API-Schlüssel oder anderen vertraulichen Daten eintragen.</string>
+</resources>

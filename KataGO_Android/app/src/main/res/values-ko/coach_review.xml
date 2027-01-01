@@ -1,0 +1,21 @@
+<resources>
+    <string name="rc_title">복기 코치</string>
+    <string name="rc_level">해설 수준</string>
+    <string name="rc_auto">전체 분석 후 자동 요약</string>
+    <string name="rc_privacy">설정한 AI 서비스에 국면 또는 주요 수, 엔진 데이터, 수준, 질문 및 최근 대화를 보냅니다. 요금이 발생할 수 있습니다. 이름, 파일, 메모는 첨부하지 않습니다. 개인정보를 입력하지 마세요.</string>
+    <string name="rc_consent">보낼까요? 해설은 기기에 저장되고 대화는 임시로 유지됩니다.</string>
+    <string name="rc_auto_consent">끌 때까지 전체 분석 후 자동 전송하고 요약을 기기에 저장합니다. 켤까요?</string>
+    <string name="rc_move">한 수 해설</string>
+    <string name="rc_summary">전체 요약</string>
+    <string name="rc_setup">설정에서 AI를 켜고 서비스를 설정하세요. 로컬 분석은 계속 사용할 수 있습니다.</string>
+    <string name="rc_need_move">먼저 KataGo로 이 수를 분석하세요.</string>
+    <string name="rc_need_all">먼저 전체 분석을 완료하세요.</string>
+    <string name="rc_error">응답이 없습니다. AI 설정을 확인한 후 다시 시도하세요.</string>
+    <string name="rc_generate">해설 생성</string>
+    <string-array name="rc_levels">
+        <item>쉬운 설명</item>
+        <item>초급</item>
+        <item>중급</item>
+        <item>고급</item>
+    </string-array>
+</resources>

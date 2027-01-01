@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,7 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chuishui.katago.ai.config.AiGlobalSettings
+import com.chuishui.katago.ai.config.AiCustomPrompt
 import com.chuishui.katago.ai.config.AiProviderConfig
+import io.github.composefluent.FluentTheme
 import io.github.composefluent.component.AccentButton
 import io.github.composefluent.component.ComboBox
 import io.github.composefluent.component.ContentDialog
@@ -29,6 +33,8 @@ import io.github.composefluent.component.Slider
 import io.github.composefluent.component.SubtleButton
 import io.github.composefluent.component.Switcher
 import io.github.composefluent.component.Text
+import io.github.composefluent.component.TextField
+import io.github.composefluent.surface.Card
 
 /**
  * AI settings block embedded at the bottom of the settings screen: automatic
@@ -49,6 +55,9 @@ fun AiSettingsSection(
     var editingProvider by remember { mutableStateOf<String?>(null) }
     var addingProvider by remember { mutableStateOf(false) }
     var pendingDeleteProvider by remember { mutableStateOf<AiProviderUi?>(null) }
+    var customPrompt by remember { mutableStateOf(global.customPrompt) }
+    var customPromptEnabled by remember { mutableStateOf(global.customPromptEnabled) }
+    var customPromptSaved by remember { mutableStateOf(false) }
 
     Text(stringResource(R.string.ai_section_title), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     Text(
@@ -120,6 +129,81 @@ fun AiSettingsSection(
     )
     Spacer(Modifier.height(4.dp))
     Text(stringResource(R.string.ai_disable_reasoning_hint), fontSize = 12.sp)
+    Spacer(Modifier.height(16.dp))
+
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ai_custom_prompt_title), fontWeight = FontWeight.SemiBold)
+            Text(
+                stringResource(R.string.ai_custom_prompt_hint),
+                fontSize = 12.sp,
+                color = FluentTheme.colors.text.text.secondary,
+            )
+            Text(
+                stringResource(R.string.ai_custom_prompt_privacy),
+                fontSize = 12.sp,
+                color = FluentTheme.colors.text.text.secondary,
+            )
+            Switcher(
+                checked = customPromptEnabled,
+                onCheckStateChange = {
+                    customPromptEnabled = it
+                    customPromptSaved = false
+                },
+                text = stringResource(R.string.ai_custom_prompt_enable),
+            )
+            TextField(
+                value = customPrompt,
+                onValueChange = {
+                    customPrompt = AiCustomPrompt.limit(it)
+                    customPromptSaved = false
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 112.dp),
+                placeholder = { Text(stringResource(R.string.ai_custom_prompt_placeholder)) },
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val status = when {
+                    customPromptSaved -> stringResource(R.string.ai_custom_prompt_saved)
+                    customPromptEnabled && customPrompt.isBlank() -> stringResource(R.string.ai_custom_prompt_empty)
+                    customPromptEnabled -> stringResource(R.string.ai_custom_prompt_active)
+                    else -> ""
+                }
+                Text(
+                    status,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 12.sp,
+                    color = if (customPromptSaved) FluentTheme.colors.text.accent.primary else FluentTheme.colors.text.text.secondary,
+                )
+                Text(
+                    stringResource(R.string.ai_custom_prompt_count, customPrompt.length, AiCustomPrompt.MAX_LENGTH),
+                    fontSize = 12.sp,
+                    color = FluentTheme.colors.text.text.secondary,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SubtleButton(
+                    onClick = {
+                        customPrompt = ""
+                        customPromptEnabled = false
+                        customPromptSaved = false
+                        onGlobalChange(global.copy(customPrompt = "", customPromptEnabled = false))
+                    },
+                    disabled = !(customPrompt.isNotEmpty() || customPromptEnabled || global.customPrompt.isNotEmpty() || global.customPromptEnabled),
+                ) { Text(stringResource(R.string.ai_custom_prompt_reset)) }
+                Spacer(Modifier.weight(1f))
+                AccentButton(
+                    onClick = {
+                        val cleaned = AiCustomPrompt.normalize(customPrompt)
+                        customPrompt = cleaned
+                        onGlobalChange(global.copy(customPrompt = cleaned, customPromptEnabled = customPromptEnabled))
+                        customPromptSaved = true
+                    },
+                    disabled = (customPrompt.trim() == global.customPrompt && customPromptEnabled == global.customPromptEnabled) ||
+                        (customPromptEnabled && customPrompt.isBlank()),
+                ) { Text(stringResource(R.string.ai_custom_prompt_save)) }
+            }
+        }
+    }
     Spacer(Modifier.height(16.dp))
 
     Row(

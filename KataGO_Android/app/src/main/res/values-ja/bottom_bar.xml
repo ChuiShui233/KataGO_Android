@@ -1,0 +1,4 @@
+<resources>
+    <string name="nav_opacity">下部ナビゲーションの不透明度</string>
+    <string name="nav_blur">下部ナビゲーションのぼかし</string>
+</resources>

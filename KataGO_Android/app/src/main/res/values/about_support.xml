@@ -1,0 +1,11 @@
+<resources>
+    <string name="about_support_title">Support the author</string>
+    <string name="about_support_hint">If you enjoy the app, scan the code to tip — thank you for your support!</string>
+    <string name="about_support_note">Tipping is optional and never affects any feature.</string>
+    <string name="about_qq_title">QQ group</string>
+    <string name="about_qq_group">Group no.: %1$s</string>
+    <string name="about_qq_hint">Tap the link to join the official ChuiShui chat group.</string>
+    <string name="about_qq_join">Join group chat</string>
+    <string name="about_qq_copy">Copy number</string>
+    <string name="about_qq_copied">Group number copied</string>
+</resources>

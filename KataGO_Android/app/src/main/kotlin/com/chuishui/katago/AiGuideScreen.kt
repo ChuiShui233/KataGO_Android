@@ -1,5 +1,7 @@
 package com.chuishui.katago
 
+import android.content.ClipData
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,24 +20,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.widget.Toast
 import com.chuishui.katago.ai.model.AiChatMessage
 import com.chuishui.katago.goai.AiCommentaryResult
 import io.github.composefluent.component.SubtleButton
 import io.github.composefluent.component.Switcher
 import io.github.composefluent.component.Text
 import io.github.composefluent.component.TextField
+import kotlinx.coroutines.launch
 
 /**
  * Full-screen conversation page shown when guide mode is active. It replaces
@@ -154,7 +157,8 @@ fun AiGuideScreen(
             onDismiss = { showRawRequest = false },
             title = "Debug: AI 请求/响应",
         ) {
-            val clipboard = LocalClipboardManager.current
+            val clipboard = LocalClipboard.current
+            val scope = rememberCoroutineScope()
             val context = LocalContext.current
             val content = buildString {
                 appendLine("== 请求 ==")
@@ -182,8 +186,10 @@ fun AiGuideScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (rawResponse != null || rawRequest != null) {
                         SubtleButton(onClick = {
-                            clipboard.setText(AnnotatedString(content))
-                            Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("AI Debug", content)))
+                                Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                            }
                         }) { Text(stringResource(R.string.ai_copy)) }
                     }
                     SubtleButton(onClick = { showRawRequest = false }) {

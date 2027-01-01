@@ -1,0 +1,34 @@
+<resources>
+    <string name="train_title">Mistake practice</string>
+    <string name="train_overview">%1$d games · %2$d exercises</string>
+    <string name="train_no_attempts">No verified answers yet</string>
+    <string name="train_accuracy">Correct: %1$d / %2$d · %3$.1f%%</string>
+    <string name="train_scope">Only your analyzed moves count. Accuracy includes repeat attempts on current exercises from the last 1,000 verified answers.</string>
+    <string name="train_all">All</string>
+    <string name="train_favorites">Favorites</string>
+    <string name="train_retry">Missed</string>
+    <string name="train_history">History</string>
+    <string name="train_profile">Trends</string>
+    <string name="train_need_games">Set your side in a game and analyze consecutive positions to begin.</string>
+    <string name="train_again">Try again</string>
+    <string name="train_empty">No matching entries</string>
+    <string name="train_start">Practice</string>
+    <string name="train_phases">By game phase</string>
+    <string name="train_weak">Frequent mistake patterns · counts, not causes</string>
+    <string name="train_trend">Per game · oldest archive first, not a rank estimate</string>
+    <string name="train_need_more">Analyze at least two games to compare.</string>
+    <string name="train_summary">Mistakes: %1$d / %2$d moves · average loss %3$.1f pp</string>
+    <string name="train_question">%1$s · Move %2$d · %3$s</string>
+    <string name="train_loss">Win rate loss %1$.1f pp</string>
+    <string name="train_points">%1$.1f points lost</string>
+    <string name="train_ok">Correct</string>
+    <string name="train_miss">Try another move</string>
+    <string name="train_illegal">Illegal move. Pick a different point.</string>
+    <string name="train_unavailable">KataGo could not verify this move or the search was too short. No attempt recorded.</string>
+    <string name="train_hint">Tap to place a stone. Tap elsewhere to change your answer.</string>
+    <string name="train_rule">Pass if you match the first choice, or lose at most 2 percentage points and 1 point (when available). Estimates may vary between searches.</string>
+    <string name="train_verify">Verify %1$s</string>
+    <string name="train_original">Original %1$s</string>
+    <string name="train_answer">Answer %1$s</string>
+    <string name="train_open">Review position</string>
+</resources>

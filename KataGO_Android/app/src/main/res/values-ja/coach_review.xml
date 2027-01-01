@@ -1,0 +1,21 @@
+<resources>
+    <string name="rc_title">検討コーチ</string>
+    <string name="rc_level">解説レベル</string>
+    <string name="rc_auto">全局解析後に自動要約</string>
+    <string name="rc_privacy">設定済みの AI に局面または重要な手、解析データ、レベル、質問と最近の会話を送信します。料金が発生する場合があります。名前、ファイル、メモは添付しません。個人情報を入力しないでください。</string>
+    <string name="rc_consent">送信しますか？解説は端末に保存され、会話は一時的に保持されます。</string>
+    <string name="rc_auto_consent">無効にするまで全局解析後に自動送信し、要約を端末に保存します。許可しますか？</string>
+    <string name="rc_move">一手の解説</string>
+    <string name="rc_summary">全局要約</string>
+    <string name="rc_setup">設定で AI を有効にしてサービスを設定してください。端末内の解析は利用可能です。</string>
+    <string name="rc_need_move">まず KataGo でこの手を解析してください。</string>
+    <string name="rc_need_all">まず全局解析を完了してください。</string>
+    <string name="rc_error">応答がありません。AI 設定を確認して再試行してください。</string>
+    <string name="rc_generate">解説を生成</string>
+    <string-array name="rc_levels">
+        <item>やさしく</item>
+        <item>入門</item>
+        <item>中級</item>
+        <item>上級</item>
+    </string-array>
+</resources>

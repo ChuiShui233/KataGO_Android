@@ -1,9 +1,9 @@
 package com.chuishui.katago
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,7 +44,8 @@ fun LoadingScreen(
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(animationSpec = fadeSpec),
-        exit = fadeOut(animationSpec = fadeSpec),
+        // No fade-out: the loading page leaves instantly once the game is ready.
+        exit = ExitTransition.None,
     ) {
         Box(
             Modifier

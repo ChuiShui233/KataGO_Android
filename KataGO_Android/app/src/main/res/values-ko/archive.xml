@@ -1,0 +1,16 @@
+<resources>
+    <string name="archive_search">기보 이름 검색</string>
+    <string name="archive_favorites">즐겨찾기</string>
+    <string name="archive_select">다중 선택</string>
+    <string name="archive_title">기보 목록 (%1$d)</string>
+    <string name="archive_error">기보를 읽거나 쓸 수 없습니다. 저장소 권한과 여유 공간을 확인하세요.</string>
+    <string name="archive_exported">SGF 내보내기 완료</string>
+    <string name="archive_edit">기보 편집</string>
+    <string name="archive_open">저장 후 열기</string>
+    <string name="archive_export">SGF 내보내기</string>
+    <string name="archive_player">내 돌 색상</string>
+    <string name="archive_neither">관전</string>
+    <string name="archive_delete">삭제 (%1$d)</string>
+    <string name="archive_delete_confirm">선택한 %1$d국을 기보 목록에서 삭제하시겠습니까? 원래 대국 저장 데이터, 메모, 분석 데이터는 유지됩니다.</string>
+    <string name="archive_deleted">%1$d국을 삭제했습니다</string>
+</resources>

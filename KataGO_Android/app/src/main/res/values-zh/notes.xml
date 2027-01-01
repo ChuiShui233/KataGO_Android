@@ -1,0 +1,33 @@
+<resources>
+    <string name="note_edit">编辑</string>
+    <string name="note_preview">预览</string>
+    <string name="note_empty_preview">暂无可预览内容，切换到「编辑」即可书写笔记。</string>
+    <string name="note_placeholder">用 Markdown 写下你的想法…</string>
+    <string name="note_markdown_hint">支持 Markdown：标题、加粗、斜体、列表、引用、代码和链接</string>
+    <string name="note_saved_count">已记录笔记（%1$d）</string>
+    <string name="note_ai_title">AI 棋步笔记</string>
+    <string name="note_ai_subtitle">根据已分析的局面生成 Markdown 笔记建议，预览后可以全部添加或只添加选中项。原有笔记不会被替换。</string>
+    <string name="note_ai_need_full">请先完成整盘 KataGo 分析，再生成逐手棋步笔记。</string>
+    <string name="note_ai_scope_key">关键棋步（%1$d）</string>
+    <string name="note_ai_scope_all">全部棋步（%1$d）</string>
+    <string name="note_ai_no_key">暂未识别到关键棋步，可选择「全部棋步」为每一手生成笔记。</string>
+    <string name="note_ai_generating">生成中…</string>
+    <string name="note_ai_generate">一键生成棋步笔记</string>
+    <string name="note_ai_progress">第 %1$d / %2$d 批</string>
+    <string name="note_ai_consent">将向已配置的 AI 服务商发送所选范围的落子、候选点与胜率估值数据以生成笔记建议，可能产生费用。预览并确认后才会写入本机笔记。</string>
+    <string name="note_ai_preview_title">确认添加 AI 棋步笔记</string>
+    <string name="note_ai_preview_hint">请选择全部或部分笔记后确认。已有笔记的棋步会在原文后追加 AI 建议，并用分隔线区分。</string>
+    <string name="note_ai_partial">请求分析 %2$d 手，AI 返回了 %1$d 条有效建议。可先添加已有建议。</string>
+    <string name="note_ai_select_all">全选</string>
+    <string name="note_ai_clear_selection">全不选</string>
+    <string name="note_ai_will_append">已有笔记 · 将追加</string>
+    <string name="note_ai_add_selected">添加选中（%1$d）</string>
+    <string name="note_ai_added">已追加 %1$d 条 AI 笔记，原有笔记保持不变。</string>
+    <string name="note_ai_nothing_added">没有新增笔记：建议可能已添加过，或会超出单条笔记长度上限。</string>
+    <string name="note_ai_section">AI 教练笔记</string>
+    <string name="note_ai_invalid_response">AI 返回内容无法解析为棋步笔记，请重试。</string>
+    <string name="note_ai_add_all">添加全部（%1$d）</string>
+    <string name="note_ai_regenerate">重新生成</string>
+    <string name="note_ai_view">查看建议（%1$d）</string>
+    <string name="note_delete_confirm">删除选中的 %1$d 条笔记？此操作无法撤销。</string>
+</resources>

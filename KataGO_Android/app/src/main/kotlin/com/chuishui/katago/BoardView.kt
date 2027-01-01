@@ -8,6 +8,7 @@ package com.chuishui.katago
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +20,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,6 +62,11 @@ fun BoardView(
     outerPadding: Dp = 8.dp,
     animationsEnabled: Boolean = true,
     focusVertex: Int? = null,
+    /** Fullscreen zoom/pan transform; offsets are pixels from the board's top-left corner. */
+    zoom: BoardZoom = BoardZoom.Identity,
+    /** Enables pinch-to-zoom and panning. Only fullscreen play turns this on. */
+    zoomEnabled: Boolean = false,
+    onZoomChange: (BoardZoom) -> Unit = {},
 ) {
     val n = board.size
     val context = LocalContext.current.applicationContext
@@ -102,45 +111,105 @@ fun BoardView(
         }
     }
 
+    val currentZoom = rememberUpdatedState(zoom)
+    val currentOnZoomChange = rememberUpdatedState(onZoomChange)
+    val currentOnTap = rememberUpdatedState(onTap)
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(outerPadding),
     ) {
         val sideDp = BoardViewport.fitSide(maxWidth.value, maxHeight.value).coerceAtLeast(1f).dp
+        val sidePx = with(LocalDensity.current) { sideDp.toPx() }
+        // Rotation or a fold can change the board side while a zoom is active: pull the pan back in range.
+        LaunchedEffect(sidePx, zoomEnabled) {
+            if (zoomEnabled) {
+                val clamped = currentZoom.value.coerceTo(sidePx)
+                if (clamped != currentZoom.value) currentOnZoomChange.value(clamped)
+            }
+        }
+        // The gesture viewport fills the whole available area, so the enlarged fullscreen board stays
+        // interactive even where it extends past its original square.
         Box(
             modifier = Modifier
-                .size(sideDp)
-                .align(Alignment.Center)
+                .fillMaxSize()
+                .then(
+                    if (zoomEnabled) {
+                        Modifier.pointerInput(density) {
+                            detectTransformGestures(panZoomLock = false) { centroid, pan, zoomChange, _ ->
+                                val width = size.width.toFloat()
+                                val height = size.height.toFloat()
+                                val side = min(width, height)
+                                val originX = (width - side) / 2f
+                                val originY = (height - side) / 2f
+                                val before = currentZoom.value
+                                val after = before.transform(
+                                    side = side,
+                                    centroidX = centroid.x - originX,
+                                    centroidY = centroid.y - originY,
+                                    panX = pan.x,
+                                    panY = pan.y,
+                                    zoomDelta = zoomChange,
+                                )
+                                if (after != before) currentOnZoomChange.value(after)
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
                 .pointerInput(n, density) {
                     detectTapGestures { pos ->
-                        val side = min(size.width, size.height).toFloat()
-                        val geometry = BoardGeometry.create(side, density, n)
-                        val localX = pos.x - (size.width - side) / 2f
-                        val localY = pos.y - (size.height - side) / 2f
-                        geometry.hitVertex(localX, localY)?.let(onTap)
+                        val width = size.width.toFloat()
+                        val height = size.height.toFloat()
+                        val side = min(width, height)
+                        val originX = (width - side) / 2f
+                        val originY = (height - side) / 2f
+                        val z = currentZoom.value
+                        // Undo the fullscreen zoom/pan before hit-testing the board geometry.
+                        val localX = z.contentX(pos.x - originX)
+                        val localY = z.contentY(pos.y - originY)
+                        if (localX in 0f..side && localY in 0f..side) {
+                            val geometry = BoardGeometry.create(side, density, n)
+                            geometry.hitVertex(localX, localY)?.let { currentOnTap.value(it) }
+                        }
                     }
                 },
         ) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawIntoCanvas { composeCanvas ->
-                    renderer.draw(
-                        canvas = composeCanvas.nativeCanvas,
-                        widthPx = size.width.roundToInt(),
-                        heightPx = size.height.roundToInt(),
-                        density = density,
-                        boardSize = n,
-                        grid = board.grid,
-                        lastMove = lastMove,
-                        previewVertex = previewVertex,
-                        currentPlayer = board.currentPlayer,
-                        aiPlanVertex = aiPlanVertex,
-                        tipVertices = tipVertices,
-                        moveNumbers = if (showMoveNumbers) moveNumbersForBoard(board) else null,
-                        searchCandidates = searchCandidates,
-                        motion = motionFrame.value.takeIf { motionPosition.value == (gridSnapshot to player) },
-                        focusVertex = focusVertex,
-                    )
+            Box(
+                modifier = Modifier
+                    .size(sideDp)
+                    .align(Alignment.Center)
+                    .graphicsLayer {
+                        if (zoomEnabled) {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = zoom.scale
+                            scaleY = zoom.scale
+                            translationX = zoom.offsetX
+                            translationY = zoom.offsetY
+                        }
+                    },
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawIntoCanvas { composeCanvas ->
+                        renderer.draw(
+                            canvas = composeCanvas.nativeCanvas,
+                            widthPx = size.width.roundToInt(),
+                            heightPx = size.height.roundToInt(),
+                            density = density,
+                            boardSize = n,
+                            grid = board.grid,
+                            lastMove = lastMove,
+                            previewVertex = previewVertex,
+                            currentPlayer = board.currentPlayer,
+                            aiPlanVertex = aiPlanVertex,
+                            tipVertices = tipVertices,
+                            moveNumbers = if (showMoveNumbers) moveNumbersForBoard(board) else null,
+                            searchCandidates = searchCandidates,
+                            motion = motionFrame.value.takeIf { motionPosition.value == (gridSnapshot to player) },
+                            focusVertex = focusVertex,
+                        )
+                    }
                 }
             }
         }

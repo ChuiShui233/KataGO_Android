@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -7,6 +9,9 @@ plugins {
 android {
     namespace = "com.chuishui.katago"
     compileSdk = 35
+    // Only used for stripping debug symbols from the prebuilt native libraries.
+    // Pinned so packaging is reproducible and does not fall back to an uninstalled NDK.
+    ndkVersion = "27.0.12077973"
 
     val isBuiltin = providers.gradleProperty("KATA_BUILTIN_CLVK").getOrElse("false") == "true"
 
@@ -14,8 +19,8 @@ android {
         applicationId = "com.chuishui.katago"
         minSdk = 29
         targetSdk = 35
-        versionCode = 20261226
-        versionName = "1.0.5"
+        versionCode = 20270102
+        versionName = "1.0.6"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -51,10 +56,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
-    }
-
-    kotlinOptions {
-        jvmTarget = "11"
     }
 
     buildFeatures {
@@ -93,17 +94,25 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
     }
 
     lint {
         disable += "NullSafeMutableLiveData"
-        checkReleaseBuilds = false
-        abortOnError = false
+        checkReleaseBuilds = true
+        abortOnError = true
     }
 
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_11)
+    }
 }
 
 fun readLe(bytes: ByteArray, offset: Int, count: Int): Long {

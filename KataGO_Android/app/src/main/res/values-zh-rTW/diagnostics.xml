@@ -1,6 +1,5 @@
 <resources>
     <string name="diagnostics_title">引擎記錄與效能</string>
-    <string name="diagnostics_startup">啟動時顯示引擎記錄</string>
     <string name="diagnostics_log">記錄</string>
     <string name="diagnostics_perf">效能分析</string>
     <string name="diagnostics_empty">正在等候引擎輸出…</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">KataGO</string>
-    <string name="app_subtitle">KataGo for Android</string>
     <string name="models_title">Models</string>
     <string name="models_empty">No model found in\nDownload/KataGO-AOS/model</string>
     <string name="action_import">Import model</string>
@@ -20,7 +19,6 @@
     <string name="log_saved">Log saved to: %1$s</string>
     <string name="board_size">Board size</string>
     <string name="model_colon">Model: %1$s</string>
-    <string name="winrate">Winrate</string>
     <string name="thinking">Thinking…</string>
     <string name="pass">Pass</string>
     <string name="undo">Undo</string>
@@ -33,11 +31,8 @@
     <string name="exit_game_confirm_close">Stay</string>
     <string name="you_play_black">You play Black</string>
     <string name="you_play_white">You play White</string>
-    <string name="engine_play">Engine is playing %1$s</string>
     <string name="your_move">Your move</string>
-    <string name="last_engine_move">Engine: %1$s</string>
     <string name="game_over">Game over</string>
-    <string name="resigned">Resigned</string>
     <string name="you_won">You won!</string>
     <string name="you_lost">You lost</string>
     <string name="game_draw">Draw</string>
@@ -47,17 +42,11 @@
     <string name="opponent_resigned">The opponent resigned.</string>
     <string name="play_again">Play again</string>
     <string name="back_home">Home</string>
-    <string name="about">About</string>
     <string name="about_text">KataGO — a KataGo client built with Fluent UI for Android.\n\nModels: /storage/emulated/0/Download/KataGO-AOS/model\n</string>
     <string name="about_subtitle">Jetpack Compose + Fluent UI · KataGo engine · AI commentary</string>
     <string name="about_version">Version %1$s (%2$d)</string>
     <string name="about_package">Package %1$s</string>
     <string name="about_build">Build · %1$s · arm64-v8a</string>
-    <string name="about_copy">Copy</string>
-    <string name="about_copied">Copied</string>
-    <string name="about_company_title">Publisher</string>
-    <string name="about_company_name">Guangzhou Chuishui Network Co., Ltd.</string>
-    <string name="about_author">Author — ChuiShui MingYue (吹水明月)</string>
     <string name="about_engine_title">Engine</string>
     <string name="about_engine_desc">KataGo 1.19.0 · OpenCL (clvk on Vulkan)</string>
     <string name="about_stack_title">Tech Stack</string>
@@ -73,7 +62,6 @@
     <string name="about_github_follow_hint">Open source — follow @ChuiShui233 for updates</string>
     <string name="about_github_star_text">If you like KataGO, please give the repo a Star — it helps a lot!</string>
     <string name="about_github_visit">Visit</string>
-    <string name="about_github_star">Star</string>
     <string name="about_license_title">Acknowledgments</string>
     <string name="about_license_desc">KataGo &amp; clvk licensed under their original licenses. Fluent UI under MIT.</string>
     <string name="about_open">Open</string>
@@ -110,21 +98,16 @@
     <string name="personalization_bg_set">Background set</string>
     <string name="personalization_overlay">Overlay Darkness</string>
     <string name="personalization_board_alpha">Board Opacity</string>
-    <string name="personalization_card_alpha">Card Transparency</string>
     <string name="engine_label">Engine</string>
     <string name="engine_auto">Auto</string>
     <string name="engine_gpu">GPU</string>
     <string name="engine_cpu">CPU</string>
     <string name="engine_hint_auto">Try GPU first, fall back to CPU</string>
-    <string name="engine_hint_gpu">Force GPU (fails if OpenCL missing)</string>
     <string name="engine_hint_cpu">Always use CPU</string>
     <string name="force_gpu_label">Force GPU</string>
     <string name="force_gpu_hint">Always use the OpenCL engine, even if a previous crash disabled it. Combine with an imported clvk libOpenCL.so on devices without a vendor OpenCL driver.</string>
     <string name="engine_hint_gpu_disabled">GPU disabled: a previous GPU start crashed. CPU is used for compatibility.</string>
     <string name="engine_hint_gpu_requires_clvk">GPU requires the imported clvk libOpenCL.so. Import it below to enable GPU games.</string>
-    <string name="engine_status">Engine: %1$s · System OpenCL: %2$s</string>
-    <string name="opencl_yes">available</string>
-    <string name="opencl_no">missing</string>
     <string name="visits_label">Search visits per move</string>
     <string name="max_time_label">Max time per move (s)</string>
     <string name="threads_label">Search threads</string>
@@ -138,7 +121,7 @@
     <string name="opencl_import_label">Vulkan OpenCL library (clvk)</string>
     <string name="opencl_import_hint">KataGO needs clvk to use the GPU. Use our compiled clvk: we modified the official clvk source to adapt it for KataGO. Download it from the link below, or import a .zip/.so with the button below. Once imported, GPU games run through Vulkan on your device; otherwise the engine falls back to CPU.</string>
     <string name="opencl_download_text">Download clvk libOpenCL.so (123网盘) — tap to open</string>
-    <string name="opencl_download_url">https://1817224206.mshare.123pan.cn/123pan/tvLVVv-STiMh</string>
+    <string name="opencl_download_url" translatable="false">https://1817224206.mshare.123pan.cn/123pan/tvLVVv-STiMh</string>
     <string name="opencl_download_fail">Could not open browser: %1$s</string>
     <string name="opencl_import_button">Set up driver…</string>
     <string name="opencl_reinstall_title">Reinstall driver?</string>
@@ -191,17 +174,12 @@
     <string name="theme_hint_dark">Always use dark theme</string>
     <string name="language_label">Language</string>
     <string name="language_system">System default</string>
-    <string name="language_hint">Restarts the app to apply the language</string>
     <string name="cap_black">Black captures: %1$d</string>
     <string name="cap_white">White captures: %1$d</string>
-    <string name="ai_winrate">Engine winrate</string>
     <string name="ai_moves_score">Moves: %1$d · %2$s</string>
     <string name="lead_ahead">ahead by %1$s pts</string>
     <string name="lead_behind">behind by %1$s pts</string>
     <string name="lead_even">even</string>
-    <string name="board_19">19</string>
-    <string name="board_13">13</string>
-    <string name="board_9">9</string>
     <string name="side_black">Black</string>
     <string name="side_white">White</string>
     <string name="player_name">You</string>
@@ -224,6 +202,7 @@
     <string name="net_download_fail">Download failed: %1$s</string>
     <string name="net_deleted">Deleted: %1$s</string>
     <string name="net_rating">ELO %1$d · %2$s</string>
+    <string name="net_human_desc">Human SL · trained on human games</string>
     <string name="net_all">All</string>
     <string name="save_game">Save</string>
     <string name="load_game">Load game</string>
@@ -231,10 +210,8 @@
     <string name="game_loaded">Game loaded</string>
     <string name="no_saved_game">No saved game found</string>
     <string name="save_failed">Save failed: %1$s</string>
-    <string name="load_failed">Load failed: %1$s</string>
     <string name="select_save">Select save</string>
     <string name="save_item">%1$s · %2$d moves · %3$s</string>
-    <string name="save_max_reached">Save limit reached, oldest slot overwritten</string>
 
     <!-- AI subsystem -->
     <string name="ai_status_available">Available</string>
@@ -267,7 +244,6 @@
     <string name="ai_ask">Ask AI</string>
     <string name="ai_analyzing">AI analyzing…</string>
     <string name="ai_analysis_failed">Analysis failed: %1$s</string>
-    <string name="ai_cached"> (cached)</string>
     <string name="ai_ask_placeholder">Ask AI about the current position…</string>
     <string name="ai_config_title">Configure AI Provider</string>
     <string name="ai_enable_provider">Enable this provider</string>
@@ -303,7 +279,6 @@
     <string name="ai_disable_reasoning_hint">Never let the model think first; answers come directly in all modes.</string>
     <string name="ai_show_ai_plan">Show KataGo search process</string>
     <string name="ai_show_ai_plan_hint">Show all returned candidates live as ghost stones: green for the top-ranked, blue for others. With move numbers on, each shows its share of search visits, not winrate or final move probability.</string>
-    <string name="search_candidates_summary">Candidates %1$d · Search visits %2$s</string>
     <string name="search_pass_share">Pass: %1$s</string>
     <string name="ai_provider_list">Providers</string>
     <string name="ai_add_provider">Add provider</string>
@@ -316,10 +291,13 @@
     <string name="ai_protocol_openai">OpenAI-compatible</string>
     <string name="ai_protocol_anthropic">Anthropic Claude (native)</string>
     <string name="ai_protocol_gemini">Google Gemini (native)</string>
+    <string name="ai_protocol_cloudflare">Cloudflare Workers AI</string>
+    <string name="ai_cf_hint">Uses the OpenAI-compatible Workers AI endpoint from Cloudflare. Create an API token with the Workers AI permission; the Account ID is shown on the Workers AI overview page.</string>
+    <string name="ai_cf_model_placeholder">@cf/meta/llama-3.3-70b-instruct-fp8-fast</string>
+    <string name="ai_cf_account_label">Cloudflare Account ID (or full Base URL).</string>
+    <string name="ai_cf_account_placeholder">32-character Account ID, or https://.../accounts/&lt;id&gt;/ai/v1</string>
     <string name="ai_required_fields">Enter a provider name, Base URL and Model ID first.</string>
     <string name="onboarding_title">KataGO</string>
-    <string name="onboarding_subtitle">Play Go with a built-in KataGo engine and cloud AI commentary.</string>
-    <string name="onboarding_get_started">Get started</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_vulkan_title">Install the Vulkan driver</string>
     <string name="onboarding_vulkan_subtitle">KataGO uses the GPU through a clvk (Vulkan) OpenCL library.</string>
@@ -340,7 +318,7 @@
     <string name="onboarding_ready_title">Ready to play!</string>
     <string name="onboarding_ready_subtitle">Swipe down to start.</string>
     <string name="onboarding_ready_cta">Start</string>
-    <string name="onboarding_opencl_download_url">https://download.chuishui.top/libOpenCL.so</string>
+    <string name="onboarding_opencl_download_url" translatable="false">https://download.chuishui.top/libOpenCL.so</string>
     <string name="onboarding_feature_play_desc">The theoretically strongest KataGo engine for Android, specifically tuned for GPU.</string>
     <string name="onboarding_feature_engine_title">My GitHub homepage</string>
     <string name="onboarding_feature_engine_url">https://github.com/ChuiShui233</string>
@@ -364,4 +342,21 @@
     <string name="visit_cap_thread_warning">This cap is not well above the %1$d search threads; increase it for more reliable modeling.</string>
     <string name="visit_cap_off">0 (off)</string>
     <string name="visit_cap_badge">Opponent cap %1$d</string>
+    <string name="board_hide_other_buttons_label">Hide other board buttons during play</string>
+    <string name="board_hide_other_buttons_hint">When on, only the board and the fullscreen button stay visible during a game; other buttons and panels are hidden. Turn off to bring them back.</string>
+    <string name="fullscreen_enter">Fullscreen</string>
+    <string name="fullscreen_exit">Exit fullscreen</string>
+    <string name="fullscreen_reset_zoom">Reset zoom · %1$d%%</string>
+    <string name="force_gpu_fp16_label">Force GPU FP16 compute (experimental)</string>
+    <string name="force_gpu_fp16_hint">When on, the next game writes openclUseFP16 = true into the OpenCL GPU engine config and forces FP16 compute even if the GPU does not enable FP16 by default. When off, nothing is written and KataGo tuning decides. Takes effect from the next game. Experimental: may cause precision loss or compatibility issues on some GPUs. Tunings that already enable FP16 by default are unaffected.</string>
+    <string name="custom_analysis_params_label">Use custom parameter file (experimental)</string>
+    <string name="custom_analysis_params_hint">When on, games and reviews use the external parameter file %1$s instead of the Analysis sliders below (which are disabled and ignored). A default file is generated automatically if missing. Takes effect from the next game. Experimental.</string>
+    <string name="custom_analysis_params_create_failed">Could not create custom parameter file: %1$s</string>
+    <string name="custom_tuning_params_label">Use custom tuning parameters (experimental)</string>
+    <string name="custom_tuning_params_hint">When on, the current OpenCL tuning file is copied to %1$s on external storage and GPU games load it via openclTunerFile. If no tuning file exists yet, import one below. Takes effect from the next game. Experimental: a mismatched tuning file may slow down or crash the GPU engine.</string>
+    <string name="custom_tuning_ready">Using custom tuning file: %1$s</string>
+    <string name="custom_tuning_missing">No tuning file found: %1$s. Finish one GPU autotune first, or import a tuning file.</string>
+    <string name="custom_tuning_import">Import tuning file</string>
+    <string name="custom_tuning_import_done">Tuning file imported</string>
+    <string name="custom_tuning_import_failed">Failed to import tuning file: %1$s</string>
 </resources>

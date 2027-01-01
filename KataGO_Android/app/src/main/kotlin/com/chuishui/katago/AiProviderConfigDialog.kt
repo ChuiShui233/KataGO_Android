@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chuishui.katago.ai.config.AiProviderConfig
+import com.chuishui.katago.ai.provider.openai.CloudflareProvider
 import io.github.composefluent.component.AccentButton
 import io.github.composefluent.component.ComboBox
 import io.github.composefluent.component.SubtleButton
@@ -74,10 +75,12 @@ fun AiProviderConfigDialog(
 
     val formValid = displayName.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
     val canTest = formValid && apiKey.isNotBlank()
+    val cloudflare = protocol == AiProviderConfig.PROTOCOL_CLOUDFLARE
     val protocolNames = listOf(
         stringResource(R.string.ai_protocol_openai),
         stringResource(R.string.ai_protocol_anthropic),
         stringResource(R.string.ai_protocol_gemini),
+        stringResource(R.string.ai_protocol_cloudflare),
     )
     val protocolIndex = AiProviderConfig.PROTOCOLS.indexOf(protocol).takeIf { it >= 0 } ?: 0
 
@@ -113,8 +116,20 @@ fun AiProviderConfigDialog(
                 selected = protocolIndex,
                 onSelectionChange = { index, _ ->
                     protocol = AiProviderConfig.PROTOCOLS.getOrElse(index) { AiProviderConfig.PROTOCOL_OPENAI }
+                    if (protocol == AiProviderConfig.PROTOCOL_CLOUDFLARE) {
+                        if (displayName.isBlank()) displayName = CloudflareProvider.NAME
+                        if (model.isBlank()) model = CloudflareProvider.DEFAULT_MODEL
+                    }
                 },
             )
+            if (cloudflare) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.ai_cf_hint),
+                    fontSize = 12.sp,
+                    color = io.github.composefluent.FluentTheme.colors.text.text.secondary,
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.ai_apikey_label), fontSize = 12.sp)
             Spacer(Modifier.height(4.dp))
@@ -131,16 +146,20 @@ fun AiProviderConfigDialog(
                 value = model,
                 onValueChange = { model = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.ai_model_placeholder)) },
+                placeholder = {
+                    Text(stringResource(if (cloudflare) R.string.ai_cf_model_placeholder else R.string.ai_model_placeholder))
+                },
             )
             Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.ai_baseurl_label), fontSize = 12.sp)
+            Text(stringResource(if (cloudflare) R.string.ai_cf_account_label else R.string.ai_baseurl_label), fontSize = 12.sp)
             Spacer(Modifier.height(4.dp))
             TextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.ai_baseurl_placeholder)) },
+                placeholder = {
+                    Text(stringResource(if (cloudflare) R.string.ai_cf_account_placeholder else R.string.ai_baseurl_placeholder))
+                },
             )
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.ai_max_tokens_label), fontSize = 12.sp)

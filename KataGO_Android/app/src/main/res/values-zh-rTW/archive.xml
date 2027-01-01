@@ -1,0 +1,16 @@
+<resources>
+    <string name="archive_search">搜尋棋譜名稱</string>
+    <string name="archive_favorites">收藏</string>
+    <string name="archive_select">多選</string>
+    <string name="archive_title">棋譜庫 (%1$d)</string>
+    <string name="archive_error">無法讀寫棋譜，請檢查儲存權限與可用空間。</string>
+    <string name="archive_exported">SGF 已匯出</string>
+    <string name="archive_edit">編輯棋譜</string>
+    <string name="archive_open">儲存並開啟</string>
+    <string name="archive_export">匯出 SGF</string>
+    <string name="archive_player">本人執色</string>
+    <string name="archive_neither">旁觀</string>
+    <string name="archive_delete">刪除（%1$d）</string>
+    <string name="archive_delete_confirm">從棋譜庫刪除選取的 %1$d 局棋譜？原對局存檔、筆記和分析資料會保留。</string>
+    <string name="archive_deleted">已刪除 %1$d 局棋譜</string>
+</resources>

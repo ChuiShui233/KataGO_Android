@@ -1,0 +1,21 @@
+<resources>
+    <string name="rc_title">复盘教练</string>
+    <string name="rc_level">讲解水平</string>
+    <string name="rc_auto">整盘分析完成后自动总结</string>
+    <string name="rc_privacy">将向已配置的 AI 服务商发送局面或关键棋步、引擎数据、讲解水平及提问和近期对话，可能产生费用。不附带姓名、文件或笔记，请勿输入隐私信息。</string>
+    <string name="rc_consent">确认发送本次请求？讲解保存在本机，追问对话仅临时保留。</string>
+    <string name="rc_auto_consent">开启后，每次整盘分析完成将自动发送总结请求，直至关闭。总结保存在本机。是否开启？</string>
+    <string name="rc_move">单手讲解</string>
+    <string name="rc_summary">整盘总结</string>
+    <string name="rc_setup">请在设置中启用 AI 并配置服务商。仍可使用本地分析。</string>
+    <string name="rc_need_move">请先用 KataGo 分析当前手。</string>
+    <string name="rc_need_all">请先完成 KataGo 整盘分析。</string>
+    <string name="rc_error">未获得回复，请检查 AI 配置后重试。</string>
+    <string name="rc_generate">生成讲解</string>
+    <string-array name="rc_levels">
+        <item>通俗易懂</item>
+        <item>入门</item>
+        <item>进阶</item>
+        <item>高级</item>
+    </string-array>
+</resources>

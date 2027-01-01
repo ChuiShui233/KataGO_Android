@@ -1,6 +1,5 @@
 package com.chuishui.katago
 
-import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -126,12 +125,13 @@ createChannel()
         var foreground = true
         try {
             setForeground(createForegroundInfo(0))
-        } catch (e: ForegroundServiceStartNotAllowedException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // ForegroundServiceStartNotAllowedException only exists on API 31+;
+            // catch it as Exception so API 29/30 devices never resolve the class.
             foreground = false
             Log.w("OpenClDownloadWorker", "foreground denied, running as background worker", e)
-        } catch (e: Exception) {
-            foreground = false
-            Log.w("OpenClDownloadWorker", "foreground promotion failed", e)
         }
 
         val outcome: Pair<Boolean, String>? = withContext(Dispatchers.IO) {

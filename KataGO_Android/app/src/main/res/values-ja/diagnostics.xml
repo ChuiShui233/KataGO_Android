@@ -1,6 +1,5 @@
 <resources>
     <string name="diagnostics_title">エンジンログと性能</string>
-    <string name="diagnostics_startup">エンジン起動時にログを表示</string>
     <string name="diagnostics_log">ログ</string>
     <string name="diagnostics_perf">性能分析</string>
     <string name="diagnostics_empty">エンジンの出力を待っています…</string>

@@ -77,11 +77,13 @@ import io.github.composefluent.component.Switcher
 import io.github.composefluent.component.Text
 import io.github.composefluent.component.TextField
 import io.github.composefluent.icons.Icons
+import io.github.composefluent.icons.filled.ChatMultiple
 import io.github.composefluent.icons.filled.ChevronRight
 import io.github.composefluent.icons.filled.Copy
 import io.github.composefluent.icons.filled.Document
 import io.github.composefluent.icons.filled.Flag
 import io.github.composefluent.icons.filled.Flash
+import io.github.composefluent.icons.filled.Heart
 import io.github.composefluent.icons.filled.Home
 import io.github.composefluent.icons.filled.Info
 import io.github.composefluent.icons.filled.Person
@@ -92,6 +94,8 @@ import io.github.composefluent.icons.filled.Settings
 import io.github.composefluent.icons.filled.Search
 import io.github.composefluent.icons.filled.Settings
 import io.github.composefluent.surface.Card
+import com.chuishui.katago.config.CustomParamsStore
+import com.chuishui.katago.config.GpuFp16Setting
 import com.chuishui.katago.save.AutoSavePolicy
 import kotlin.math.roundToInt
 
@@ -127,12 +131,22 @@ fun SettingsScreen(
     onStoneSoundEnabledChange: (Boolean) -> Unit,
     animationsEnabled: Boolean,
     onAnimationsEnabledChange: (Boolean) -> Unit,
+    hideBoardButtonsDuringPlay: Boolean,
+    onHideBoardButtonsDuringPlayChange: (Boolean) -> Unit,
     autoSaveEnabled: Boolean,
     onAutoSaveEnabledChange: (Boolean) -> Unit,
     autoSaveInterval: Int,
     onAutoSaveIntervalChange: (Int) -> Unit,
     autoCopyTuneFiles: Boolean,
     onAutoCopyTuneFilesChange: (Boolean) -> Unit,
+    forceGpuFp16: Boolean,
+    onForceGpuFp16Change: (Boolean) -> Unit,
+    customAnalysisParams: Boolean,
+    onCustomAnalysisParamsChange: (Boolean) -> Unit,
+    customTuningParams: Boolean,
+    onCustomTuningParamsChange: (Boolean) -> Unit,
+    customTuningFileExists: Boolean,
+    onImportCustomTuning: (Uri) -> Unit,
     themePreference: Int,
     onThemePreferenceChange: (Int) -> Unit,
     languagePreference: String,
@@ -169,7 +183,7 @@ fun SettingsScreen(
     var showReinstallConfirm by remember { mutableStateOf(false) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = selectedCategory != -1) {
+    BackHandler(enabled = LocalMainPageActive.current && selectedCategory != -1) {
         selectedCategory = -1
     }
 
@@ -209,6 +223,12 @@ fun SettingsScreen(
                         clvkInstalled = clvkInstalled,
                         autoCopyTuneFiles = autoCopyTuneFiles,
                         onAutoCopyTuneFilesChange = onAutoCopyTuneFilesChange,
+                        forceGpuFp16 = forceGpuFp16,
+                        onForceGpuFp16Change = onForceGpuFp16Change,
+                        customTuningParams = customTuningParams,
+                        onCustomTuningParamsChange = onCustomTuningParamsChange,
+                        customTuningFileExists = customTuningFileExists,
+                        onImportCustomTuning = onImportCustomTuning,
                         saveInt = ::saveInt,
                         saveBool = ::saveBool,
                     )
@@ -238,6 +258,8 @@ fun SettingsScreen(
                 ) {
                     AnalysisSettingsContent(
                         enginePreference = enginePreference,
+                        customAnalysisParams = customAnalysisParams,
+                        onCustomAnalysisParamsChange = onCustomAnalysisParamsChange,
                         maxVisits = maxVisits,
                         onMaxVisitsChange = onMaxVisitsChange,
                         maxTimeSec = maxTimeSec,
@@ -254,6 +276,7 @@ fun SettingsScreen(
                         onSettingsRefreshTickChange = onSettingsRefreshTickChange,
                         saveInt = ::saveInt,
                         saveFloat = ::saveFloat,
+                        saveBool = ::saveBool,
                     )
                 }
                 3 -> SettingsSubPage(
@@ -269,6 +292,8 @@ fun SettingsScreen(
                         onStoneSoundEnabledChange = onStoneSoundEnabledChange,
                         animationsEnabled = animationsEnabled,
                         onAnimationsEnabledChange = onAnimationsEnabledChange,
+                        hideBoardButtonsDuringPlay = hideBoardButtonsDuringPlay,
+                        onHideBoardButtonsDuringPlayChange = onHideBoardButtonsDuringPlayChange,
                         autoSaveEnabled = autoSaveEnabled,
                         onAutoSaveEnabledChange = onAutoSaveEnabledChange,
                         autoSaveInterval = autoSaveInterval,
@@ -407,6 +432,7 @@ private fun SettingsMainPage(isBuiltinClvk: Boolean, onSelectCategory: (Int) -> 
             .fillMaxSize()
             .overscroll(rememberOverscrollEffect())
             .verticalScroll(scrollState)
+            .padding(bottom = LocalBottomBarHeight.current)
             .padding(16.dp)
     ) {
         Text(stringResource(R.string.settings_title), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -480,6 +506,7 @@ private fun SettingsSubPage(
             .fillMaxSize()
             .overscroll(rememberOverscrollEffect())
             .verticalScroll(scrollState)
+            .padding(bottom = LocalBottomBarHeight.current)
             .padding(16.dp)
     ) {
         Row(
@@ -520,9 +547,19 @@ private fun EngineSettingsContent(
     clvkInstalled: Boolean,
     autoCopyTuneFiles: Boolean,
     onAutoCopyTuneFilesChange: (Boolean) -> Unit,
+    forceGpuFp16: Boolean,
+    onForceGpuFp16Change: (Boolean) -> Unit,
+    customTuningParams: Boolean,
+    onCustomTuningParamsChange: (Boolean) -> Unit,
+    customTuningFileExists: Boolean,
+    onImportCustomTuning: (Uri) -> Unit,
     saveInt: (String, Int) -> Unit,
     saveBool: (String, Boolean) -> Unit,
 ) {
+    val tuningPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImportCustomTuning(uri)
+    }
+    val tuningPath = "${CustomParamsStore.DIR_NAME}/${CustomParamsStore.TUNING_FILE}"
     Text(stringResource(R.string.engine_label), fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(8.dp))
     val engineNames = listOf(
@@ -639,6 +676,67 @@ private fun EngineSettingsContent(
         },
     )
     Spacer(Modifier.height(16.dp))
+    SwitchSettingCard(
+        heading = { Text(stringResource(R.string.force_gpu_fp16_label)) },
+        caption = { Text(stringResource(R.string.force_gpu_fp16_hint), fontSize = 12.sp) },
+        icon = { Icon(Icons.Filled.Flash, null) },
+        trailing = {
+            Box(
+                Modifier
+                    .width(64.dp)
+                    .padding(start = 8.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Switcher(
+                    checked = forceGpuFp16,
+                    onCheckStateChange = { on ->
+                        onForceGpuFp16Change(on)
+                        saveBool(GpuFp16Setting.PREF_KEY, on)
+                    },
+                )
+            }
+        },
+    )
+    Spacer(Modifier.height(16.dp))
+    SwitchSettingCard(
+        heading = { Text(stringResource(R.string.custom_tuning_params_label)) },
+        caption = {
+            Text(stringResource(R.string.custom_tuning_params_hint, tuningPath), fontSize = 12.sp)
+        },
+        icon = { Icon(Icons.Filled.Settings, null) },
+        trailing = {
+            Box(
+                Modifier
+                    .width(64.dp)
+                    .padding(start = 8.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Switcher(
+                    checked = customTuningParams,
+                    onCheckStateChange = { on ->
+                        onCustomTuningParamsChange(on)
+                        saveBool(CustomParamsStore.PREF_CUSTOM_TUNING, on)
+                    },
+                )
+            }
+        },
+    )
+    if (customTuningParams) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(
+                if (customTuningFileExists) R.string.custom_tuning_ready else R.string.custom_tuning_missing,
+                tuningPath,
+            ),
+            fontSize = 12.sp,
+            color = if (customTuningFileExists) FluentTheme.colors.text.text.secondary else MaterialTheme.colorScheme.error,
+        )
+        Spacer(Modifier.height(8.dp))
+        SubtleButton(onClick = { tuningPicker.launch(arrayOf("*/*")) }) {
+            Text(stringResource(R.string.custom_tuning_import))
+        }
+    }
+    Spacer(Modifier.height(16.dp))
     SettingsToggle(
         title = stringResource(R.string.show_startup_logs),
         hint = stringResource(R.string.show_startup_logs_hint),
@@ -686,6 +784,8 @@ private fun AiSettingsContent(
 @Composable
 private fun AnalysisSettingsContent(
     enginePreference: Int,
+    customAnalysisParams: Boolean,
+    onCustomAnalysisParamsChange: (Boolean) -> Unit,
     maxVisits: Int,
     onMaxVisitsChange: (Int) -> Unit,
     maxTimeSec: Float,
@@ -702,11 +802,14 @@ private fun AnalysisSettingsContent(
     onSettingsRefreshTickChange: () -> Unit,
     saveInt: (String, Int) -> Unit,
     saveFloat: (String, Float) -> Unit,
+    saveBool: (String, Boolean) -> Unit,
 ) {
     val fieldPositions = remember { mutableMapOf<String, Int>() }
     var lastEditedField by remember { mutableStateOf<String?>(null) }
     var scrollTarget by remember { mutableStateOf(0) }
     val scrollState = rememberScrollState()
+    val controlsEnabled = !customAnalysisParams
+    val analysisPath = "${CustomParamsStore.DIR_NAME}/${CustomParamsStore.ANALYSIS_FILE}"
 
     val visitsInput = rememberSaveable { mutableStateOf("") }
     val maxTimeInput = rememberSaveable { mutableStateOf("") }
@@ -716,7 +819,12 @@ private fun AnalysisSettingsContent(
     val visitCapInput = rememberSaveable { mutableStateOf("") }
     var editingField by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(customAnalysisParams) {
+        if (customAnalysisParams) editingField = null
+    }
+
     fun openField(field: String) {
+        if (!controlsEnabled) return
         editingField = field
         when (field) {
             "visits" -> visitsInput.value = "$maxVisits"
@@ -777,10 +885,12 @@ private fun AnalysisSettingsContent(
             onValueChange = { onMaxVisitsChange(it.toInt()) },
             onValueChangeFinished = { saveInt("visits", maxVisits) },
             valueRange = 10f..2000f,
+            enabled = controlsEnabled,
         )
         EditableValueText(
             value = "$maxVisits",
             onClick = { openField("visits") },
+            enabled = controlsEnabled,
             modifier = Modifier.onGloballyPositioned { fieldPositions["visits"] = it.positionInParent().y.toInt() },
         )
         Spacer(Modifier.height(16.dp))
@@ -791,11 +901,13 @@ private fun AnalysisSettingsContent(
             onValueChange = { onMaxTimeSecChange(((it.coerceIn(0.5f, 30f)) * 2).roundToInt() / 2f) },
             onValueChangeFinished = { saveFloat("max_time", maxTimeSec) },
             valueRange = 0.5f..30f,
+            enabled = controlsEnabled,
         )
         EditableValueText(
             value = String.format("%.1f", maxTimeSec),
             onClick = { openField("max_time") },
             suffix = " s",
+            enabled = controlsEnabled,
             modifier = Modifier.onGloballyPositioned { fieldPositions["max_time"] = it.positionInParent().y.toInt() },
         )
         Spacer(Modifier.height(16.dp))
@@ -807,10 +919,12 @@ private fun AnalysisSettingsContent(
             onValueChangeFinished = { saveInt("num_threads", numThreads) },
             valueRange = 1f..8f,
             steps = 6,
+            enabled = controlsEnabled,
         )
         EditableValueText(
             value = "$numThreads",
             onClick = { openField("threads") },
+            enabled = controlsEnabled,
             modifier = Modifier.onGloballyPositioned { fieldPositions["threads"] = it.positionInParent().y.toInt() },
         )
         Spacer(Modifier.height(16.dp))
@@ -822,10 +936,12 @@ private fun AnalysisSettingsContent(
             onValueChangeFinished = { saveInt("analysis_pv_len", analysisPVLen) },
             valueRange = 0f..30f,
             steps = 29,
+            enabled = controlsEnabled,
         )
         EditableValueText(
             value = if (analysisPVLen == 0) "0 (off)" else "$analysisPVLen",
             onClick = { openField("pv_len") },
+            enabled = controlsEnabled,
             modifier = Modifier.onGloballyPositioned { fieldPositions["pv_len"] = it.positionInParent().y.toInt() },
         )
         Spacer(Modifier.height(16.dp))
@@ -838,10 +954,12 @@ private fun AnalysisSettingsContent(
                 onValueChangeFinished = { saveInt("nn_max_batch", nnMaxBatchSize) },
                 valueRange = 0f..32f,
                 steps = 31,
+                enabled = controlsEnabled,
             )
             EditableValueText(
                 value = if (nnMaxBatchSize == 0) "0 (auto)" else "$nnMaxBatchSize",
                 onClick = { openField("nn_batch") },
+                enabled = controlsEnabled,
                 modifier = Modifier.onGloballyPositioned { fieldPositions["nn_batch"] = it.positionInParent().y.toInt() },
             )
             Text(stringResource(R.string.nn_batch_hint), fontSize = 12.sp)
@@ -855,10 +973,12 @@ private fun AnalysisSettingsContent(
             onValueChange = { onVisitCapContemptChange(OpponentVisitCap.normalize(it.roundToInt())) },
             onValueChangeFinished = { saveInt(OpponentVisitCap.PREF_KEY, OpponentVisitCap.normalize(visitCapContempt)) },
             valueRange = 0f..OpponentVisitCap.SLIDER_MAX.toFloat(),
+            enabled = controlsEnabled,
         )
         EditableValueText(
             value = if (visitCapContempt == OpponentVisitCap.DISABLED) stringResource(R.string.visit_cap_off) else "$visitCapContempt",
             onClick = { openField("visit_cap") },
+            enabled = controlsEnabled,
             modifier = Modifier.onGloballyPositioned { fieldPositions["visit_cap"] = it.positionInParent().y.toInt() },
         )
         if (OpponentVisitCap.isTooCloseToThreads(visitCapContempt, numThreads)) {
@@ -869,6 +989,31 @@ private fun AnalysisSettingsContent(
             )
         }
         Spacer(Modifier.height(16.dp))
+
+        SwitchSettingCard(
+            heading = { Text(stringResource(R.string.custom_analysis_params_label)) },
+            caption = {
+                Text(stringResource(R.string.custom_analysis_params_hint, analysisPath), fontSize = 12.sp)
+            },
+            icon = { Icon(Icons.Filled.Document, null) },
+            trailing = {
+                Box(
+                    Modifier
+                        .width(64.dp)
+                        .padding(start = 8.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Switcher(
+                        checked = customAnalysisParams,
+                        onCheckStateChange = { on ->
+                            editingField = null
+                            onCustomAnalysisParamsChange(on)
+                            saveBool(CustomParamsStore.PREF_CUSTOM_ANALYSIS, on)
+                        },
+                    )
+                }
+            },
+        )
     }
     }
 
@@ -901,6 +1046,8 @@ private fun GameSettingsContent(
     onStoneSoundEnabledChange: (Boolean) -> Unit,
     animationsEnabled: Boolean,
     onAnimationsEnabledChange: (Boolean) -> Unit,
+    hideBoardButtonsDuringPlay: Boolean,
+    onHideBoardButtonsDuringPlayChange: (Boolean) -> Unit,
     autoSaveEnabled: Boolean,
     onAutoSaveEnabledChange: (Boolean) -> Unit,
     autoSaveInterval: Int,
@@ -987,6 +1134,29 @@ private fun GameSettingsContent(
                 Switcher(
                     checked = animationsEnabled,
                     onCheckStateChange = { onAnimationsEnabledChange(it); saveBool("board_animations", it) },
+                )
+            }
+        },
+    )
+    Spacer(Modifier.height(12.dp))
+
+    SwitchSettingCard(
+        heading = { Text(stringResource(R.string.board_hide_other_buttons_label)) },
+        caption = { Text(stringResource(R.string.board_hide_other_buttons_hint), fontSize = 12.sp) },
+        icon = { Icon(Icons.Filled.Settings, null) },
+        trailing = {
+            Box(
+                Modifier
+                    .width(64.dp)
+                    .padding(start = 8.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Switcher(
+                    checked = hideBoardButtonsDuringPlay,
+                    onCheckStateChange = {
+                        onHideBoardButtonsDuringPlayChange(it)
+                        saveBool(PREF_HIDE_BOARD_BUTTONS, it)
+                    },
                 )
             }
         },
@@ -1139,6 +1309,8 @@ private fun UiSettingsContent(
         settings = personalization,
         onSettingsChange = onPersonalizationChange,
     )
+    Spacer(Modifier.height(24.dp))
+    ReviewCoachSettings()
     Spacer(Modifier.height(24.dp))
     PlayerProfileSettings()
 }
@@ -1333,6 +1505,10 @@ private fun AutoSaveIntervalCard(
     }
 }
 
+private const val QQ_GROUP_NUMBER = "1056789610"
+private const val QQ_GROUP_URL =
+    "https://qun.qq.com/universal-share/share?ac=1&authKey=087ZrMlGHlGyIqSOn47FvibO8e9J1SlN0AcVEo6%2F1zwxqvsVsic%2BZtNiaGEEcfng&busi_data=eyJncm91cENvZGUiOiIxMDU2Nzg5NjEwIiwidG9rZW4iOiJRc2xRNjIrUmJEM3lLQkdTM2srbVVuU1BrWHZYQVZxWXlyeFIyZGZzakF2dW1UMFJFSHdKa2JSQldJRWViaDlLIiwidWluIjoiMzQ0MjY4MTU4OCJ9&data=jwdeSiJ5cABwX88gwcLVU1HSXy2bVdxTwt3qUfY57yW8VBtk_ToUpP5h-s7WTXmn1u3lfwy7v8URlPYr67lZkw&svctype=4&tempid=h5_group_info"
+
 @Composable
 private fun AboutContent() {
     val context = LocalContext.current
@@ -1433,6 +1609,80 @@ private fun AboutContent() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     AccentButton(onClick = { openUrl("https://github.com/ChuiShui233/KataGO_Android") }) {
                         Text(stringResource(R.string.about_github_visit), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        Card(onClick = {}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Heart,
+                        null,
+                        modifier = Modifier.size(18.dp),
+                        tint = FluentTheme.colors.text.accent.primary,
+                    )
+                    Text(stringResource(R.string.about_support_title), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                }
+                Text(
+                    stringResource(R.string.about_support_hint),
+                    fontSize = 12.sp,
+                    color = FluentTheme.colors.text.text.secondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Image(
+                    painter = painterResource(id = R.drawable.reward_qr),
+                    contentDescription = stringResource(R.string.about_support_title),
+                    modifier = Modifier.size(200.dp).clip(RoundedCornerShape(12.dp)),
+                )
+                Text(
+                    stringResource(R.string.about_support_note),
+                    fontSize = 11.sp,
+                    color = FluentTheme.colors.text.text.secondary.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        Card(onClick = {}, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.ChatMultiple, null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.about_qq_title), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                }
+                Text(
+                    stringResource(R.string.about_qq_group, QQ_GROUP_NUMBER),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    stringResource(R.string.about_qq_hint),
+                    fontSize = 12.sp,
+                    color = FluentTheme.colors.text.text.secondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AccentButton(onClick = { openUrl(QQ_GROUP_URL) }) {
+                        Text(stringResource(R.string.about_qq_join), fontSize = 12.sp)
+                    }
+                    Button(onClick = {
+                        runCatching {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("QQ", QQ_GROUP_NUMBER))
+                        }
+                        Toast.makeText(context, R.string.about_qq_copied, Toast.LENGTH_SHORT).show()
+                    }) {
+                        Text(stringResource(R.string.about_qq_copy), fontSize = 12.sp)
                     }
                 }
             }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="nav_opacity">Bottom bar opacity</string>
+    <string name="nav_blur">Bottom bar blur</string>
+</resources>

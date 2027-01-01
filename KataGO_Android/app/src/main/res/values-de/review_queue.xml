@@ -1,0 +1,18 @@
+<resources>
+    <string name="rq_title">Analysewarteschlange</string>
+    <string name="rq_eta">Noch ca. %1$s</string>
+    <string name="rq_queued">Wartend</string>
+    <string name="rq_running">Analyse läuft</string>
+    <string name="rq_paused">Pausiert</string>
+    <string name="rq_failed">Fehlgeschlagen</string>
+    <string name="rq_cancelled">Abgebrochen</string>
+    <string name="rq_pause">Pause</string>
+    <string name="rq_resume">Fortsetzen</string>
+    <string name="rq_retry">Erneut versuchen</string>
+    <string name="rq_restart">Neu analysieren</string>
+    <string name="rq_remove">Ausblenden</string>
+    <string name="rq_less">Einklappen</string>
+    <string name="rq_more">Alle anzeigen</string>
+    <string name="rq_model_changed">Modell fehlt oder wurde geändert. Bitte erneut auswählen.</string>
+    <string name="rq_incomplete">Analyse unterbrochen. Bitte für die verbleibenden Stellungen erneut versuchen.</string>
+</resources>

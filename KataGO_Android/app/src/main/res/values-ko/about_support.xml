@@ -1,0 +1,11 @@
+<resources>
+    <string name="about_support_title">작성자 후원</string>
+    <string name="about_support_hint">앱이 마음에 드셨다면 코드를 스캔해 후원해 주세요. 감사합니다!</string>
+    <string name="about_support_note">후원은 자발적이며 어떤 기능에도 영향을 주지 않습니다.</string>
+    <string name="about_qq_title">QQ 교류 그룹</string>
+    <string name="about_qq_group">그룹 번호: %1$s</string>
+    <string name="about_qq_hint">링크를 눌러 공식 추이수이(吹水) 잡담 그룹에 참여하세요.</string>
+    <string name="about_qq_join">그룹 참여</string>
+    <string name="about_qq_copy">번호 복사</string>
+    <string name="about_qq_copied">그룹 번호를 복사했습니다</string>
+</resources>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="replay_tab">기보 재생</string>
+    <string name="replay_first">처음</string>
+    <string name="replay_last">끝</string>
+    <string name="replay_play">재생</string>
+    <string name="replay_pause">일시 정지</string>
+    <string name="replay_jump">수 이동</string>
+    <string name="replay_prev">이전 실수</string>
+    <string name="replay_next">다음 실수</string>
+    <string name="replay_trial">놓아보기</string>
+    <string name="replay_leave">종료</string>
+    <string name="replay_illegal">놓을 수 없습니다</string>
+    <string name="replay_candidates">후보 수</string>
+    <string name="replay_heat">영역 예측</string>
+    <string name="replay_heat_missing">이 국면의 영역 데이터가 없습니다.</string>
+    <string name="replay_heat_hint">검은색과 흰색 사각형은 예상 지배 영역입니다.</string>
+    <string name="replay_candidate_hint">녹색은 첫 후보, 파란색은 다른 후보, 숫자는 탐색 비율입니다.</string>
+    <string name="replay_trial_hint">바둑판을 눌러 시도하세요. 종료하면 원래대로 돌아갑니다.</string>
+</resources>

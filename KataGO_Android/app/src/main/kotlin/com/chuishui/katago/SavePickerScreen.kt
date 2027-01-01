@@ -3,7 +3,6 @@ package com.chuishui.katago
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -30,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chuishui.katago.save.GameSaveStore
@@ -51,9 +51,9 @@ fun SavePickerScreen(
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+        exit = slideOutVertically(targetOffsetY = { it }),
     ) {
-        BackHandler { onDismiss() }
+        BackHandler(enabled = visible && LocalMainPageActive.current) { onDismiss() }
         SavePickerContent(
             saves = saves,
             onPick = onPick,
@@ -149,7 +149,9 @@ private fun SavePickerContent(
                 ) {
                     items(shown, key = { it.file.absolutePath }) { saved ->
                         val ts = fmt.format(java.util.Date(saved.file.lastModified()))
-                        val label = stringResource(R.string.save_item, ts, saved.moves.size, "${saved.boardSize}")
+                        val size = saved.boardSize
+                        // Human side is the opposite of the engine's color in a saved game.
+                        val side = if (saved.engineColor == 'B') R.string.side_white else R.string.side_black
                         Card(
                             onClick = { onPick(saved) },
                             modifier = Modifier.fillMaxWidth(),
@@ -158,14 +160,23 @@ private fun SavePickerContent(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                BoardThumbnail(size, saved.moves)
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        label,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 14.sp,
+                                        ts,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        stringResource(R.string.save_item, "$size × $size", saved.moves.size,
+                                            stringResource(side)),
+                                        style = FluentTheme.typography.caption,
+                                        color = FluentTheme.colors.text.text.secondary,
                                     )
                                 }
                                 SubtleButton(onClick = { toDelete = saved }) {

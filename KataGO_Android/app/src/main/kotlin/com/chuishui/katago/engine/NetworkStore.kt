@@ -24,6 +24,8 @@ data class NetworkModel(
 object NetworkStore {
 
     private const val PAGE_URL = "https://katagotraining.org/networks/"
+    private const val EXTRA_PAGE_URL = "https://katagotraining.org/extra_networks/"
+    private const val HUMAN_TAG = "human"
     private const val USER_AGENT = "Mozilla/5.0 (KataGO-Android)"
 
     fun cacheFile(context: Context): File = File(context.filesDir, "networks_cache.json")
@@ -70,16 +72,66 @@ object NetworkStore {
 
     /** Fetches and parses the network list, refreshing the local JSON cache. */
     fun fetchModels(context: Context): List<NetworkModel> {
-        val conn = URL(PAGE_URL).openConnection() as HttpURLConnection
+        val html = fetchHtml(PAGE_URL)
+        // The human-trained networks live on a separate "Extra Networks" page; a failure
+        // there must not hide the regular list.
+        val human = runCatching { fetchHtml(EXTRA_PAGE_URL) }.getOrNull()?.let(::parseHuman).orEmpty()
+        val models = parse(html) + human
+        if (models.isNotEmpty()) saveCache(context, models)
+        return models
+    }
+
+    private fun fetchHtml(url: String): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
         conn.setRequestProperty("User-Agent", USER_AGENT)
         conn.setRequestProperty("Accept-Encoding", "identity")
-        val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val models = parse(html)
-        if (models.isNotEmpty()) saveCache(context, models)
-        return models
+        return try {
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * Parses the "Human-Trained Networks" section of
+     * https://katagotraining.org/extra_networks/. Each paragraph lists one network with a
+     * bold title and a `[Network file]` link ending in `.bin.gz` or `.txt.gz`.
+     */
+    internal fun parseHuman(html: String): List<NetworkModel> {
+        val sectionRegex = Regex(
+            "<h2[^>]*>\\s*Human-Trained Networks\\s*</h2>(.*?)(?=<h[12]|$)",
+            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+        )
+        val section = sectionRegex.find(html)?.groupValues?.get(1) ?: return emptyList()
+        val paragraphRegex = Regex("<p[^>]*>(.*?)</p>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val strongRegex = Regex("<strong[^>]*>(.*?)</strong>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val hrefRegex = Regex("href\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+        val stripTags = Regex("<[^>]+>")
+        return buildList {
+            for (match in paragraphRegex.findAll(section)) {
+                val paragraph = match.groupValues[1]
+                val modelUrl = hrefRegex.findAll(paragraph)
+                    .map { it.groupValues[1] }
+                    .firstOrNull { it.endsWith(".bin.gz") || it.endsWith(".txt.gz") }
+                    ?: continue
+                val title = strongRegex.find(paragraph)?.groupValues?.get(1)
+                    ?.let { stripTags.replace(it, "") }?.trim().orEmpty()
+                val file = modelUrl.substringAfterLast('/')
+                add(
+                    NetworkModel(
+                        name = title.ifEmpty { file.removeSuffix(".bin.gz").removeSuffix(".txt.gz") },
+                        url = modelUrl,
+                        rating = 0.0,
+                        games = 0,
+                        date = "",
+                        tag = HUMAN_TAG,
+                    )
+                )
+            }
+        }
     }
 
     private fun parse(html: String): List<NetworkModel> {

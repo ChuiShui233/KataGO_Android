@@ -1,0 +1,21 @@
+<resources>
+    <string name="rc_title">復盤教練</string>
+    <string name="rc_level">講解程度</string>
+    <string name="rc_auto">整盤分析完成後自動總結</string>
+    <string name="rc_privacy">將向已設定的 AI 服務商傳送局面或關鍵棋步、引擎資料、講解程度及問題和近期對話，可能產生費用。不附帶姓名、檔案或筆記，請勿輸入隱私資訊。</string>
+    <string name="rc_consent">確認傳送本次請求？講解儲存在本機，追問對話僅暫時保留。</string>
+    <string name="rc_auto_consent">開啟後，每次整盤分析完成將自動傳送總結請求，直至關閉。總結儲存在本機。是否開啟？</string>
+    <string name="rc_move">單手講解</string>
+    <string name="rc_summary">整盤總結</string>
+    <string name="rc_setup">請在設定中啟用 AI 並設定服務商。仍可使用本機分析。</string>
+    <string name="rc_need_move">請先用 KataGo 分析目前棋步。</string>
+    <string name="rc_need_all">請先完成 KataGo 整盤分析。</string>
+    <string name="rc_error">未取得回覆，請檢查 AI 設定後重試。</string>
+    <string name="rc_generate">產生講解</string>
+    <string-array name="rc_levels">
+        <item>通俗易懂</item>
+        <item>入門</item>
+        <item>進階</item>
+        <item>高階</item>
+    </string-array>
+</resources>

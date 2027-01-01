@@ -1,0 +1,18 @@
+<resources>
+    <string name="rq_title">複盤佇列</string>
+    <string name="rq_eta">預計剩餘 %1$s</string>
+    <string name="rq_queued">等待中</string>
+    <string name="rq_running">分析中</string>
+    <string name="rq_paused">已暫停</string>
+    <string name="rq_failed">分析失敗</string>
+    <string name="rq_cancelled">已取消</string>
+    <string name="rq_pause">暫停</string>
+    <string name="rq_resume">繼續</string>
+    <string name="rq_retry">重試</string>
+    <string name="rq_restart">重新分析</string>
+    <string name="rq_remove">移出清單</string>
+    <string name="rq_less">收合</string>
+    <string name="rq_more">全部展開</string>
+    <string name="rq_model_changed">模型已變更或不存在，請重新選擇模型。</string>
+    <string name="rq_incomplete">分析中斷，請重試以完成剩餘局面。</string>
+</resources>

@@ -17,7 +17,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import io.github.composefluent.FluentTheme
+import io.github.composefluent.component.Icon
 import io.github.composefluent.component.SubtleButton
+import io.github.composefluent.icons.Icons
+import io.github.composefluent.icons.filled.FullScreenMaximize
+import io.github.composefluent.icons.filled.FullScreenMinimize
 
 private val BoardToolButtonWidth = 40.dp
 // Fluent Button/SubtleButton use a 32.dp minimum height, which is the Pass/Undo row height.
@@ -25,7 +29,11 @@ private val BoardToolButtonHeight = 32.dp
 // Glyphs are drawn in a 24-unit grid; a 22.dp viewport scales the whole icon down slightly.
 private val BoardToolIconSize = 22.dp
 
-/** Four original line glyphs: numbered stone, focus target, winrate trace, and engine console. */
+/**
+ * Board toolbar: four original line glyphs (numbered stone, focus target, winrate trace and
+ * engine console) plus the Fluent fullscreen toggle used by the landscape rail.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BoardTools(
     numbered: Boolean,
@@ -35,6 +43,9 @@ internal fun BoardTools(
     focusActive: Boolean = false,
     focusAvailable: Boolean = false,
     onFocus: () -> Unit = {},
+    showFullscreen: Boolean = false,
+    fullscreen: Boolean = false,
+    onFullscreen: () -> Unit = {},
 ) {
     val label = stringResource(R.string.move_numbers)
     val ink = FluentTheme.colors.text.text.primary
@@ -42,7 +53,12 @@ internal fun BoardTools(
     val reviewLabel = stringResource(R.string.review_title)
     val logsLabel = stringResource(R.string.diagnostics_title)
     val focusLabel = stringResource(if (focusActive) R.string.focus_study_stop else R.string.focus_study_action)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    // FlowRow keeps every icon reachable in the narrow landscape rail: when five buttons do not
+    // fit on one line the trailing ones wrap instead of being pushed out of the rail.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Box(Modifier.size(BoardToolButtonWidth, BoardToolButtonHeight).clip(RoundedCornerShape(6.dp))
             .background(if (numbered) accent.copy(alpha = .13f) else Color.Transparent)
             .semantics { contentDescription = label }
@@ -92,6 +108,25 @@ internal fun BoardTools(
                 drawLine(ink, Offset(3.5f*u,2.6f*u), Offset(11.3f*u,10.3f*u), 1.8f*u, StrokeCap.Round)
                 drawLine(ink, Offset(11.3f*u,10.3f*u), Offset(3.5f*u,18*u), 1.8f*u, StrokeCap.Round)
                 drawLine(ink, Offset(13.2f*u,21.4f*u), Offset(20.5f*u,21.4f*u), 1.8f*u, StrokeCap.Round)
+            }
+        }
+        if (showFullscreen) {
+            val fullscreenLabel = stringResource(if (fullscreen) R.string.fullscreen_exit else R.string.fullscreen_enter)
+            SubtleButton(
+                onClick = onFullscreen,
+                iconOnly = true,
+                modifier = Modifier
+                    .size(BoardToolButtonWidth, BoardToolButtonHeight)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (fullscreen) accent.copy(alpha = .13f) else Color.Transparent)
+                    .semantics { contentDescription = fullscreenLabel },
+            ) {
+                Icon(
+                    imageVector = if (fullscreen) Icons.Filled.FullScreenMinimize else Icons.Filled.FullScreenMaximize,
+                    contentDescription = null,
+                    tint = if (fullscreen) accent else ink,
+                    modifier = Modifier.size(BoardToolIconSize),
+                )
             }
         }
     }

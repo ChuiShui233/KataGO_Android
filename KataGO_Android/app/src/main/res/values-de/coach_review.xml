@@ -1,0 +1,21 @@
+<resources>
+    <string name="rc_title">Partiecoach</string>
+    <string name="rc_level">Erklärniveau</string>
+    <string name="rc_auto">Nach Gesamtanalyse automatisch zusammenfassen</string>
+    <string name="rc_privacy">Stellungen oder Schlüsselzüge, Analysedaten, Niveau, Fragen und letzter Chat gehen an konfigurierte KI-Dienste. Kosten möglich. Namen, Dateien und Notizen werden nicht angehängt. Keine privaten Daten eingeben.</string>
+    <string name="rc_consent">Jetzt senden? Erklärungen werden lokal gespeichert, Chats nur vorübergehend.</string>
+    <string name="rc_auto_consent">Nach jeder Gesamtanalyse bis zum Ausschalten automatisch senden und die Zusammenfassung lokal speichern?</string>
+    <string name="rc_move">Zug</string>
+    <string name="rc_summary">Fazit</string>
+    <string name="rc_setup">KI und Anbieter in den Einstellungen aktivieren. Lokale Analyse bleibt verfügbar.</string>
+    <string name="rc_need_move">Zuerst den Zug mit KataGo analysieren.</string>
+    <string name="rc_need_all">Zuerst die Gesamtanalyse abschließen.</string>
+    <string name="rc_error">Keine Antwort. KI-Einstellungen prüfen und erneut versuchen.</string>
+    <string name="rc_generate">Erstellen</string>
+    <string-array name="rc_levels">
+        <item>Einfach</item>
+        <item>Anfänger</item>
+        <item>Mittelstufe</item>
+        <item>Fortgeschritten</item>
+    </string-array>
+</resources>

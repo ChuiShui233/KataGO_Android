@@ -1,6 +1,5 @@
 <resources>
     <string name="diagnostics_title">Engine logs and performance</string>
-    <string name="diagnostics_startup">Show logs while starting the engine</string>
     <string name="diagnostics_log">Logs</string>
     <string name="diagnostics_perf">Performance</string>
     <string name="diagnostics_empty">Waiting for engine output…</string>

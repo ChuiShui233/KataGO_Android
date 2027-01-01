@@ -1,0 +1,15 @@
+<resources>
+    <string name="review_import">匯入 SGF</string>
+    <string name="review_import_error">無法讀取棋譜。請選擇 2 MB 以內的 9、13 或 19 路 SGF 主線棋譜。</string>
+    <string name="review_single">分析此手</string>
+    <string name="review_all">整盤分析</string>
+    <string name="review_lead">黑方目差 %1$+.1f 目</string>
+    <string name="review_best">推薦 %1$s</string>
+    <string name="review_meta">%1$d 路 · 貼目 %2$s · %3$s</string>
+    <string name="review_progress">已分析 %1$d / %2$d 個局面</string>
+    <string name="review_complete">已完成</string>
+    <string name="review_budget">%1$d 次搜尋</string>
+    <string name="review_missing">手數不足或分析資料不足</string>
+    <string name="review_bad_save">存檔資料無效</string>
+    <string name="review_loading">正在載入覆盤資料…</string>
+</resources>

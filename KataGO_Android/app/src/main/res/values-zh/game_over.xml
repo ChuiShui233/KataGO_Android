@@ -1,0 +1,12 @@
+<resources>
+    <string name="game_over_badge_win">胜</string>
+    <string name="game_over_badge_loss">负</string>
+    <string name="game_over_badge_draw">和</string>
+    <string name="game_over_stat_result">结果</string>
+    <string name="game_over_stat_moves">手数</string>
+    <string name="game_over_stat_time">用时</string>
+    <string name="game_over_stat_side">你执</string>
+    <string name="game_over_stat_board">棋盘</string>
+    <string name="game_over_resigned">对手认输</string>
+    <string name="game_over_final_board">终局局面</string>
+</resources>

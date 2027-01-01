@@ -1,0 +1,4 @@
+<resources>
+    <string name="nav_opacity">하단 탐색 모음 불투명도</string>
+    <string name="nav_blur">하단 탐색 모음 흐림 효과</string>
+</resources>

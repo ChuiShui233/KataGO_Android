@@ -4,6 +4,7 @@ import com.chuishui.katago.ai.config.AiProviderConfig
 import com.chuishui.katago.ai.provider.AiProvider
 import com.chuishui.katago.ai.provider.anthropic.ClaudeProvider
 import com.chuishui.katago.ai.provider.gemini.GeminiProvider
+import com.chuishui.katago.ai.provider.openai.CloudflareProvider
 import com.chuishui.katago.ai.provider.openai.CustomOpenAiProvider
 
 /**
@@ -31,6 +32,14 @@ object ProviderFactory {
                 defaultModel = config.model,
                 id = config.id,
                 name = name,
+            )
+            AiProviderConfig.PROTOCOL_CLOUDFLARE -> CloudflareProvider(
+                apiKey = config.apiKey,
+                accountIdOrBaseUrl = baseUrl,
+                defaultModel = config.model,
+                providerId = config.id,
+                displayName = name,
+                httpClient = com.chuishui.katago.ai.provider.HttpUrlConnectionClient(),
             )
             AiProviderConfig.PROTOCOL_OPENAI -> CustomOpenAiProvider(
                 providerId = config.id,

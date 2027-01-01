@@ -1,0 +1,11 @@
+<resources>
+    <string name="md_export">.md exportieren</string>
+    <string name="md_saved">Markdown-Bericht gespeichert</string>
+    <string name="md_move">Zug</string>
+    <string name="md_played">Gespielt</string>
+    <string name="md_best">KI-Empfehlung</string>
+    <string name="md_detail">Daten je Stellung</string>
+    <string name="md_note">Listen zeigen Gewinnchancen aus Sicht der ziehenden Seite, die Tabelle Werte nach dem Zug. Striche markieren fehlende Daten.</string>
+    <string name="md_tags">Bewertung</string>
+    <string name="md_visits">Besuche</string>
+</resources>

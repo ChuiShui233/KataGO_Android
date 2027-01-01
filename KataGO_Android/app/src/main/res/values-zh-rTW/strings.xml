@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">KataGO</string>
-    <string name="app_subtitle">Android 上的 KataGo</string>
     <string name="models_title">模型</string>
     <string name="models_empty">在 Download/KataGO-AOS/model 中找不到模型</string>
     <string name="action_import">匯入模型</string>
@@ -17,7 +16,6 @@
     <string name="engine_error">引擎錯誤：%1$s</string>
     <string name="board_size">棋盤大小</string>
     <string name="model_colon">模型：%1$s</string>
-    <string name="winrate">勝率</string>
     <string name="thinking">思考中…</string>
     <string name="pass">虛著</string>
     <string name="undo">悔棋</string>
@@ -30,11 +28,8 @@
     <string name="exit_game_confirm_close">留下</string>
     <string name="you_play_black">你執黑</string>
     <string name="you_play_white">你執白</string>
-    <string name="engine_play">引擎正在下 %1$s</string>
     <string name="your_move">輪到你</string>
-    <string name="last_engine_move">引擎著手：%1$s</string>
     <string name="game_over">對局結束</string>
-    <string name="resigned">認輸</string>
     <string name="you_won">你贏了！</string>
     <string name="you_lost">你輸了</string>
     <string name="game_draw">平局</string>
@@ -44,12 +39,8 @@
     <string name="opponent_resigned">對手認輸了。</string>
     <string name="play_again">再來一局</string>
     <string name="back_home">返回主介面</string>
-    <string name="about">關於</string>
     <string name="about_text">KataGO——使用 Fluent UI for Android 撰寫的 KataGo 用戶端。\n\n模型目錄：/storage/emulated/0/Download/KataGO-AOS/model\n</string>
     <string name="close">關閉</string>
-    <string name="board_19">19</string>
-    <string name="board_13">13</string>
-    <string name="board_9">9</string>
     <string name="tab_play">對弈</string>
     <string name="tab_settings">設定</string>
     <string name="settings_title">設定</string>
@@ -80,21 +71,16 @@
     <string name="personalization_bg_set">背景已設定</string>
     <string name="personalization_overlay">遮罩明暗</string>
     <string name="personalization_board_alpha">棋盤不透明度</string>
-    <string name="personalization_card_alpha">卡片透明度</string>
     <string name="engine_label">引擎</string>
     <string name="engine_auto">自動</string>
     <string name="engine_gpu">GPU</string>
     <string name="engine_cpu">CPU</string>
     <string name="engine_hint_auto">優先 GPU，失敗自動回退 CPU</string>
-    <string name="engine_hint_gpu">強制 GPU（無 OpenCL 時會失敗）</string>
     <string name="engine_hint_cpu">一律使用 CPU</string>
     <string name="force_gpu_label">強制使用 GPU</string>
     <string name="force_gpu_hint">始終使用 OpenCL 引擎,即使上次當機後已被停用也強制重試。在沒有廠商 OpenCL 驅動的裝置上,配合匯入的 clvk libOpenCL.so 使用。</string>
     <string name="engine_hint_gpu_disabled">已停用 GPU：上次 GPU 啟動崩潰，為確保相容性改用 CPU 計算。</string>
     <string name="engine_hint_gpu_requires_clvk">GPU 需要先匯入 clvk libOpenCL.so。請先在下方向匯入後再啟用 GPU 對局。</string>
-    <string name="engine_status">引擎：%1$s · 系統 OpenCL：%2$s</string>
-    <string name="opencl_yes">可用</string>
-    <string name="opencl_no">缺失</string>
     <string name="visits_label">每手搜尋量（visits）</string>
     <string name="max_time_label">每手最大思考時長（秒）</string>
     <string name="threads_label">搜尋執行緒數</string>
@@ -160,7 +146,6 @@
     <string name="theme_hint_dark">始終使用深色主題</string>
     <string name="language_label">語言</string>
     <string name="language_system">跟隨系統</string>
-    <string name="language_hint">切換語言後應用程式會重新啟動</string>
     <string name="engine_error_title">引擎診斷</string>
     <string name="gpu_unavailable">GPU 引擎無法使用（%1$s），已改用 CPU。</string>
     <string name="save_log">儲存日誌</string>
@@ -193,6 +178,7 @@
     <string name="net_download_fail">下載失敗：%1$s</string>
     <string name="net_deleted">已刪除：%1$s</string>
     <string name="net_rating">ELO %1$d · %2$s</string>
+    <string name="net_human_desc">Human SL · 基於人類棋譜訓練</string>
     <string name="net_all">全部</string>
     <string name="save_game">儲存</string>
     <string name="load_game">載入棋局</string>
@@ -200,11 +186,8 @@
     <string name="game_loaded">棋局已載入</string>
     <string name="no_saved_game">找不到存檔</string>
     <string name="save_failed">儲存失敗：%1$s</string>
-    <string name="load_failed">載入失敗：%1$s</string>
     <string name="select_save">選擇存檔</string>
     <string name="save_item">%1$s · %2$d 手 · %3$s</string>
-    <string name="save_max_reached">已達存檔上限，最舊存檔已被覆蓋</string>
-    <string name="ai_winrate">引擎勝率</string>
     <string name="ai_status_available">可用</string>
     <string name="ai_status_not_configured">未設定</string>
     <string name="ai_status_rate_limited">已限流</string>
@@ -235,7 +218,6 @@
     <string name="ai_ask">問 AI</string>
     <string name="ai_analyzing">AI 分析中…</string>
     <string name="ai_analysis_failed">分析失敗：%1$s</string>
-    <string name="ai_cached">（快取）</string>
     <string name="ai_ask_placeholder">問 AI 關於當前局面…</string>
     <string name="ai_config_title">設定 AI 提供商</string>
     <string name="ai_enable_provider">啟用此提供商</string>
@@ -271,7 +253,6 @@
     <string name="ai_disable_reasoning_hint">不要求模型先思考，所有模式下直接給出回答。</string>
     <string name="ai_show_ai_plan">顯示 KataGo 搜尋過程</string>
     <string name="ai_show_ai_plan_hint">即時以半透明棋子顯示所有回傳的候選：首選綠色，其餘藍色。開啟手數後，各候選顯示搜尋訪問占比，非勝率或最終落子機率。</string>
-    <string name="search_candidates_summary">候選 %1$d · 搜尋訪問 %2$s</string>
     <string name="search_pass_share">虛著：%1$s</string>
     <string name="ai_provider_list">提供商列表</string>
     <string name="ai_add_provider">新增提供商</string>
@@ -284,10 +265,13 @@
     <string name="ai_protocol_openai">OpenAI 相容介面</string>
     <string name="ai_protocol_anthropic">Anthropic Claude 原生介面</string>
     <string name="ai_protocol_gemini">Google Gemini 原生介面</string>
+    <string name="ai_protocol_cloudflare">Cloudflare Workers AI 介面</string>
+    <string name="ai_cf_hint">使用 Cloudflare Workers AI 的 OpenAI 相容介面。請建立帶 Workers AI 權限的 API 權杖；Account ID 可在 Workers AI 概覽頁查看。</string>
+    <string name="ai_cf_model_placeholder">@cf/meta/llama-3.3-70b-instruct-fp8-fast</string>
+    <string name="ai_cf_account_label">Cloudflare Account ID（或完整 Base URL）。</string>
+    <string name="ai_cf_account_placeholder">32 位 Account ID，或 https://.../accounts/&lt;id&gt;/ai/v1</string>
     <string name="ai_required_fields">請先填寫提供商名稱、Base URL 和使用的模型ID。</string>
     <string name="onboarding_title">KataGO</string>
-    <string name="onboarding_subtitle">內建 KataGo 引擎與雲端 AI 解說的圍棋用戶端。</string>
-    <string name="onboarding_get_started">開始使用</string>
     <string name="onboarding_next">下一步</string>
     <string name="onboarding_vulkan_title">安裝 Vulkan 驅動</string>
     <string name="onboarding_vulkan_subtitle">KataGO 透過 clvk（Vulkan）OpenCL 程式庫使用 GPU。</string>
@@ -331,4 +315,44 @@
     <string name="visit_cap_thread_warning">目前上限相對 %1$d 個搜尋執行緒並不算高，適當提高上限建模會更準確。</string>
     <string name="visit_cap_off">0（關閉）</string>
     <string name="visit_cap_badge">對手上限 %1$d</string>
+    <string name="board_hide_other_buttons_label">對局時隱藏棋盤的其他按鈕</string>
+    <string name="board_hide_other_buttons_hint">開啟後，對局介面只保留棋盤和全螢幕按鈕，其餘按鈕與面板都會隱藏；關閉即可恢復。</string>
+    <string name="fullscreen_enter">全螢幕</string>
+    <string name="fullscreen_exit">退出全螢幕</string>
+    <string name="fullscreen_reset_zoom">重設縮放 · %1$d%%</string>
+    <string name="force_gpu_fp16_label">強制 GPU 使用 FP16 計算（實驗性）</string>
+    <string name="force_gpu_fp16_hint">開啟後，下一局啟動 OpenCL GPU 引擎時會寫入 openclUseFP16 = true，即使 GPU 預設未啟用 FP16 也強制使用 FP16 計算；關閉後不再寫入，由 KataGo 調校結果自動決定。下次對局生效。實驗性功能，可能導致計算精度下降或部分 GPU 相容性問題；原本預設啟用 FP16 的調校不受影響。</string>
+    <string name="about_build">建置 · %1$s · arm64-v8a</string>
+    <string name="about_engine_desc">KataGo 1.19.0 · OpenCL (clvk/Vulkan)</string>
+    <string name="about_engine_title">引擎</string>
+    <string name="about_github_card_hint">關注作者 · 為專案點 Star</string>
+    <string name="about_github_card_title">GitHub</string>
+    <string name="about_github_follow_hint">開源專案 — 關注 @ChuiShui233 取得更新</string>
+    <string name="about_github_star_text">喜歡 KataGO？歡迎到 GitHub 給專案點個 Star 支持一下！</string>
+    <string name="about_github_visit">造訪</string>
+    <string name="about_license_desc">KataGo 與 clvk 依循各自開源授權，Fluent UI 為 MIT 授權。</string>
+    <string name="about_license_title">致謝</string>
+    <string name="about_link_clvk">clvk — OpenCL on Vulkan</string>
+    <string name="about_link_github">KataGO_Android — ChuiShui233</string>
+    <string name="about_link_katago">KataGo — lightvector/KataGo</string>
+    <string name="about_links_title">連結</string>
+    <string name="about_model_path">模型目錄</string>
+    <string name="about_model_path_value">/storage/emulated/0/Download/KataGO-AOS/model</string>
+    <string name="about_open">開啟</string>
+    <string name="about_package">套件名稱 %1$s</string>
+    <string name="about_stack_desc">Kotlin 2.2 · Compose · Fluent UI</string>
+    <string name="about_stack_title">技術棧</string>
+    <string name="about_subtitle">Jetpack Compose + Fluent UI · 內建 KataGo 引擎 · AI 對話講解</string>
+    <string name="about_version">版本 %1$s (%2$d)</string>
+    <string name="illegal_move">落子無效：%1$s</string>
+    <string name="custom_analysis_params_label">使用自訂參數檔案（實驗性）</string>
+    <string name="custom_analysis_params_hint">開啟後，對局與複盤直接使用外接儲存中的參數檔案 %1$s，下方滑桿將被停用且不再生效；檔案不存在時會自動產生預設參數檔案。下次對局生效，實驗性功能。</string>
+    <string name="custom_analysis_params_create_failed">無法建立自訂參數檔案：%1$s</string>
+    <string name="custom_tuning_params_label">使用自訂調校參數（實驗性）</string>
+    <string name="custom_tuning_params_hint">開啟後自動將目前的 OpenCL 調校檔案複製到外接儲存 %1$s，GPU 對局透過 openclTunerFile 使用該檔案；若沒有調校檔案可在下方匯入。下次對局生效，實驗性功能，調校檔案不匹配可能導致 GPU 變慢或當機。</string>
+    <string name="custom_tuning_ready">目前使用自訂調校檔案：%1$s</string>
+    <string name="custom_tuning_missing">找不到調校檔案：%1$s。請先完成一次 GPU 自動調校，或匯入調校檔案。</string>
+    <string name="custom_tuning_import">匯入調校檔案</string>
+    <string name="custom_tuning_import_done">已匯入調校檔案</string>
+    <string name="custom_tuning_import_failed">匯入調校檔案失敗：%1$s</string>
 </resources>

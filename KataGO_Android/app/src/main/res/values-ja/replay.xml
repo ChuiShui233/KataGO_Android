@@ -1,0 +1,19 @@
+<resources>
+    <string name="replay_tab">棋譜再生</string>
+    <string name="replay_first">初手前</string>
+    <string name="replay_last">最終手</string>
+    <string name="replay_play">再生</string>
+    <string name="replay_pause">一時停止</string>
+    <string name="replay_jump">手数指定</string>
+    <string name="replay_prev">前の悪手</string>
+    <string name="replay_next">次の悪手</string>
+    <string name="replay_trial">試し打ち</string>
+    <string name="replay_leave">試し打ち終了</string>
+    <string name="replay_illegal">着手できません</string>
+    <string name="replay_candidates">候補手</string>
+    <string name="replay_heat">領地予測</string>
+    <string name="replay_heat_missing">この局面に領地データがありません。</string>
+    <string name="replay_heat_hint">黒と白の四角はそれぞれの予想支配域です。</string>
+    <string name="replay_candidate_hint">緑は第一候補、青は他の候補。数字は探索回数の割合です。</string>
+    <string name="replay_trial_hint">盤をタップして試し打ち。終了すると元に戻ります。</string>
+</resources>

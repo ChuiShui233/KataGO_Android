@@ -1,0 +1,11 @@
+<resources>
+    <string name="md_export">.md を出力</string>
+    <string name="md_saved">Markdown レポートを保存しました</string>
+    <string name="md_move">手数</string>
+    <string name="md_played">実戦</string>
+    <string name="md_best">AI 推奨</string>
+    <string name="md_detail">各局面のデータ</string>
+    <string name="md_note">一覧の勝率は着手側の視点です。各局面の表は着手後の値で、ダッシュはデータなしを示します。</string>
+    <string name="md_tags">評価</string>
+    <string name="md_visits">探索回数</string>
+</resources>

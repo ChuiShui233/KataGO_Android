@@ -1,0 +1,34 @@
+<resources>
+    <string name="train_title">错题训练</string>
+    <string name="train_overview">%1$d 盘棋 · %2$d 道错题</string>
+    <string name="train_no_attempts">暂无已验证的作答</string>
+    <string name="train_accuracy">答对 %1$d / %2$d 次 · 正确率 %3$.1f%%</string>
+    <string name="train_scope">只统计已分析的本人棋步。正确率取最近 1,000 次有效作答中仍在题库的记录，包含重练。</string>
+    <string name="train_all">全部</string>
+    <string name="train_favorites">收藏</string>
+    <string name="train_retry">待重练</string>
+    <string name="train_history">记录</string>
+    <string name="train_profile">统计</string>
+    <string name="train_need_games">请先在棋谱中指定本人执色，再分析相邻局面。</string>
+    <string name="train_again">重练</string>
+    <string name="train_empty">暂无符合条件的记录</string>
+    <string name="train_start">开始练习</string>
+    <string name="train_phases">分阶段表现</string>
+    <string name="train_weak">薄弱点参考 · 失误特征频次，非成因判定</string>
+    <string name="train_trend">跨局趋势 · 按归档时间从早到晚，不代表棋力评级</string>
+    <string name="train_need_more">至少分析两盘棋后才能比较。</string>
+    <string name="train_summary">失误 %1$d / %2$d 手 · 平均胜率损失 %3$.1f 个百分点</string>
+    <string name="train_question">%1$s · 第 %2$d 手 · %3$s</string>
+    <string name="train_loss">胜率损失 %1$.1f 个百分点</string>
+    <string name="train_points">损失 %1$.1f 目</string>
+    <string name="train_ok">回答正确</string>
+    <string name="train_miss">建议重练</string>
+    <string name="train_illegal">此处不能落子，请重新选择。</string>
+    <string name="train_unavailable">KataGo 未能验证，或搜索次数不足。本次不计入记录。</string>
+    <string name="train_hint">点击棋盘试下，点击其他位置可改选。</string>
+    <string name="train_rule">命中首选，或胜率损失不超过 2 个百分点且目损不超过 1 目（如有估值），即算答对。不同搜索的估值会有波动。</string>
+    <string name="train_verify">验证 %1$s</string>
+    <string name="train_original">实战 %1$s</string>
+    <string name="train_answer">作答 %1$s</string>
+    <string name="train_open">查看原局</string>
+</resources>

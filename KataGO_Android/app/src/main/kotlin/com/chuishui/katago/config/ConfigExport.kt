@@ -81,6 +81,8 @@ object ConfigExport {
             .put("showCommentary", g.showCommentary)
             .put("showAiPlan", g.showAiPlan)
             .put("disableReasoning", g.disableReasoning)
+            .put("customPrompt", g.customPrompt)
+            .put("customPromptEnabled", g.customPromptEnabled)
 
         val root = JSONObject()
             .put("format", FORMAT)
@@ -126,6 +128,7 @@ object ConfigExport {
                     when (id) {
                         "anthropic" -> AiProviderConfig.PROTOCOL_ANTHROPIC
                         "google" -> AiProviderConfig.PROTOCOL_GEMINI
+                        "cloudflare" -> AiProviderConfig.PROTOCOL_CLOUDFLARE
                         else -> AiProviderConfig.PROTOCOL_OPENAI
                     }
                 }
@@ -162,6 +165,10 @@ object ConfigExport {
                     showCommentary = g.optBoolean("showCommentary", true),
                     showAiPlan = g.optBoolean("showAiPlan", false),
                     disableReasoning = g.optBoolean("disableReasoning", false),
+                    customPrompt = com.chuishui.katago.ai.config.AiCustomPrompt.normalize(
+                        g.optString("customPrompt", ""),
+                    ),
+                    customPromptEnabled = g.optBoolean("customPromptEnabled", false),
                 ),
             )
         }

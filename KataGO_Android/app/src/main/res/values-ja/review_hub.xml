@@ -1,0 +1,13 @@
+<resources>
+    <string name="hub_report">対局レポート</string>
+    <string name="hub_coach">AI コーチ</string>
+    <string name="hub_notes">メモ</string>
+    <string name="hub_branches">SGF 分岐</string>
+    <string name="hub_mainline">本譜</string>
+    <string name="hub_redo">全局を再解析</string>
+    <string name="hub_redo_hint">このモデルと探索回数の解析結果を置き換えますか？他の設定の結果は残ります。</string>
+    <string name="hub_training">復習と成長</string>
+    <string name="hub_private">端末に自動保存 · AI コーチには送信しません</string>
+    <string name="hub_group_risk">死活の注意点 · 連石の帰属が逆転</string>
+    <string name="hub_dense_shape">密集形 · 味方の石が三つ以上隣接</string>
+</resources>

@@ -1,0 +1,15 @@
+<resources>
+    <string name="review_import">SGF 가져오기</string>
+    <string name="review_import_error">기보를 읽을 수 없습니다. 9줄, 13줄 또는 19줄 바둑판의 본보가 담긴 2 MB 이하의 SGF 파일을 선택하세요.</string>
+    <string name="review_single">이 수 분석</string>
+    <string name="review_all">전체 대국 분석</string>
+    <string name="review_lead">흑 기준 집 차이 %1$+.1f집</string>
+    <string name="review_best">추천 수 %1$s</string>
+    <string name="review_meta">%1$d줄 · 덤 %2$s · %3$s</string>
+    <string name="review_progress">%1$d / %2$d개 국면 분석 완료</string>
+    <string name="review_complete">완료</string>
+    <string name="review_budget">탐색 %1$d회</string>
+    <string name="review_missing">수순 또는 분석 데이터가 부족합니다</string>
+    <string name="review_bad_save">저장된 대국 데이터가 유효하지 않습니다</string>
+    <string name="review_loading">복기 데이터 불러오는 중…</string>
+</resources>

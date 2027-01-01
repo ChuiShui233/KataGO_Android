@@ -1,6 +1,5 @@
 <resources>
     <string name="diagnostics_title">Engine-Protokoll und Leistung</string>
-    <string name="diagnostics_startup">Protokoll beim Engine-Start anzeigen</string>
     <string name="diagnostics_log">Protokoll</string>
     <string name="diagnostics_perf">Leistungsanalyse</string>
     <string name="diagnostics_empty">Warte auf die Engine-Ausgabe…</string>

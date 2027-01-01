@@ -1,0 +1,11 @@
+<resources>
+    <string name="md_export">Export .md</string>
+    <string name="md_saved">Markdown report saved</string>
+    <string name="md_move">Move</string>
+    <string name="md_played">Played</string>
+    <string name="md_best">AI choice</string>
+    <string name="md_detail">Position data</string>
+    <string name="md_note">Win rates in the lists refer to the mover. The table shows each position after play. A dash means unavailable.</string>
+    <string name="md_tags">Assessment</string>
+    <string name="md_visits">Visits</string>
+</resources>

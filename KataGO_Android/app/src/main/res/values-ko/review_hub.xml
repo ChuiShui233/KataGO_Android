@@ -1,0 +1,13 @@
+<resources>
+    <string name="hub_report">대국 보고서</string>
+    <string name="hub_coach">AI 코치</string>
+    <string name="hub_notes">메모</string>
+    <string name="hub_branches">기보 분기</string>
+    <string name="hub_mainline">본보</string>
+    <string name="hub_redo">전체 재분석</string>
+    <string name="hub_redo_hint">현재 모델과 탐색 횟수의 분석 결과를 바꿀까요? 다른 설정은 유지됩니다.</string>
+    <string name="hub_training">복습과 성장</string>
+    <string name="hub_private">기기에 자동 저장 · AI 코치에게 전송하지 않음</string>
+    <string name="hub_group_risk">사활 위험 · 연결된 돌의 소유권 역전</string>
+    <string name="hub_dense_shape">밀집된 모양 · 아군 돌 3개 이상 인접</string>
+</resources>

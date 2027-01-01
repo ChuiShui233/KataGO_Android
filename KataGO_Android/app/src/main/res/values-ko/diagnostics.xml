@@ -1,6 +1,5 @@
 <resources>
     <string name="diagnostics_title">엔진 로그 및 성능</string>
-    <string name="diagnostics_startup">엔진 시작 시 로그 표시</string>
     <string name="diagnostics_log">로그</string>
     <string name="diagnostics_perf">성능 분석</string>
     <string name="diagnostics_empty">엔진 출력 대기 중…</string>

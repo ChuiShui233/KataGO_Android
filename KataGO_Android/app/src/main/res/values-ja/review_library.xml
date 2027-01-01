@@ -1,0 +1,15 @@
+<resources>
+    <string name="review_import">SGF を読み込む</string>
+    <string name="review_import_error">棋譜を読み込めません。9・13・19 路盤の本譜を含む 2 MB 以下の SGF ファイルを選択してください。</string>
+    <string name="review_single">この手を解析</string>
+    <string name="review_all">全局解析</string>
+    <string name="review_lead">黒から見た目差 %1$+.1f 目</string>
+    <string name="review_best">推奨手 %1$s</string>
+    <string name="review_meta">%1$d 路盤 · コミ %2$s · %3$s</string>
+    <string name="review_progress">%1$d / %2$d 局面を解析済み</string>
+    <string name="review_complete">完了</string>
+    <string name="review_budget">探索回数 %1$d 回</string>
+    <string name="review_missing">手数または解析データが不足しています</string>
+    <string name="review_bad_save">保存データが無効です</string>
+    <string name="review_loading">検討データを読み込み中…</string>
+</resources>

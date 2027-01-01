@@ -1,0 +1,19 @@
+<resources>
+    <string name="replay_tab">Wiedergabe</string>
+    <string name="replay_first">Anfang</string>
+    <string name="replay_last">Ende</string>
+    <string name="replay_play">Start</string>
+    <string name="replay_pause">Pause</string>
+    <string name="replay_jump">Zum Zug</string>
+    <string name="replay_prev">Voriger Fehler</string>
+    <string name="replay_next">Nächster Fehler</string>
+    <string name="replay_trial">Ausprobieren</string>
+    <string name="replay_leave">Zurück zur Partie</string>
+    <string name="replay_illegal">Ungültiger Zug</string>
+    <string name="replay_candidates">Kandidaten</string>
+    <string name="replay_heat">Gebietsprognose</string>
+    <string name="replay_heat_missing">Keine Gebietsdaten zu dieser Stellung.</string>
+    <string name="replay_heat_hint">Dunkle und helle Felder zeigen den erwarteten Einfluss von Schwarz und Weiß.</string>
+    <string name="replay_candidate_hint">Grün: erste Wahl. Blau: Alternativen. Zahlen zeigen die Anteile der Suchbesuche.</string>
+    <string name="replay_trial_hint">Auf das Brett tippen. Beim Verlassen werden Probezüge verworfen.</string>
+</resources>

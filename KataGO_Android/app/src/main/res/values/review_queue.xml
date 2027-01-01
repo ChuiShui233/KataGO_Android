@@ -1,0 +1,18 @@
+<resources>
+    <string name="rq_title">Review queue</string>
+    <string name="rq_eta">About %1$s left</string>
+    <string name="rq_queued">Queued</string>
+    <string name="rq_running">Analyzing</string>
+    <string name="rq_paused">Paused</string>
+    <string name="rq_failed">Failed</string>
+    <string name="rq_cancelled">Cancelled</string>
+    <string name="rq_pause">Pause</string>
+    <string name="rq_resume">Resume</string>
+    <string name="rq_retry">Retry</string>
+    <string name="rq_restart">Reanalyze</string>
+    <string name="rq_remove">Dismiss</string>
+    <string name="rq_less">Collapse</string>
+    <string name="rq_more">Show all</string>
+    <string name="rq_model_changed">Model missing or changed. Select the model again.</string>
+    <string name="rq_incomplete">Analysis interrupted. Retry to finish remaining positions.</string>
+</resources>

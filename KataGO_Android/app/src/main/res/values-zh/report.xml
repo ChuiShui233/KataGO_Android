@@ -1,0 +1,24 @@
+<resources>
+    <string name="report_capture">提子</string>
+    <string name="report_captured">下一手被提</string>
+    <string name="report_atari">打吃</string>
+    <string name="report_self_atari">自紧至一气</string>
+    <string name="report_direction">与首选相距较远</string>
+    <string name="report_turn">胜率反转</string>
+    <string name="report_match">符合首选</string>
+    <string name="report_points">目损</string>
+    <string name="report_rate">胜率下降</string>
+    <string name="report_other">实战落子</string>
+    <string name="report_samples">有效手数</string>
+    <string name="report_match_rate">AI 一致率</string>
+    <string name="report_avg_rate">平均胜率损失</string>
+    <string name="report_avg_points">平均目损</string>
+    <string name="report_good">关键好手</string>
+    <string name="report_phases">分阶段失误 / 有效手数</string>
+    <string name="report_limits">仅统计前后均至少搜索 32 次的棋步。损失由相邻局面估算，阶段按棋盘大小粗分，首选吻合不判错。</string>
+    <string name="report_mistakes">失误列表</string>
+    <string name="report_lead">目差 · 黑正白负</string>
+    <string name="report_white">白方胜率</string>
+    <string name="report_jump">点击跳转</string>
+    <string-array name="report_severity"><item>正常</item><item>值得关注</item><item>疑似失误</item><item>严重失误</item><item>重大失误</item></string-array>
+</resources>
